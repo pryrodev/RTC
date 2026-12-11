@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" fill="none" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="sky" x1="960" y1="0" x2="960" y2="1080" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#eaf5f9"/>
+      <stop offset="1" stop-color="#cbdde5"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0" cy="0" r="1" gradientTransform="matrix(790 530 -620 924 1440 175)" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#fff" stop-opacity=".9"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="far-hills" x1="960" y1="445" x2="960" y2="1000" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#a9d4e3" stop-opacity=".48"/>
+      <stop offset="1" stop-color="#8dbdce" stop-opacity=".62"/>
+    </linearGradient>
+    <linearGradient id="near-hills" x1="960" y1="615" x2="960" y2="1080" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#6daec6" stop-opacity=".44"/>
+      <stop offset="1" stop-color="#4b91ad" stop-opacity=".5"/>
+    </linearGradient>
+    <filter id="blur" x="-100" y="-100" width="2120" height="1280" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse">
+      <feGaussianBlur stdDeviation="48"/>
+    </filter>
+  </defs>
+  <path fill="url(#sky)" d="M0 0h1920v1080H0z"/>
+  <path fill="url(#glow)" d="M0 0h1920v1080H0z"/>
+  <g filter="url(#blur)" opacity=".56">
+    <circle cx="215" cy="270" r="190" fill="#fff"/>
+    <circle cx="1660" cy="810" r="260" fill="#88c5dc"/>
+  </g>
+  <path fill="url(#far-hills)" d="M0 650c198-70 306-155 473-166 189-12 290 147 478 130 183-17 283-195 466-197 200-2 310 127 503 87v576H0V650Z"/>
+  <path fill="url(#near-hills)" d="M0 786c175-86 307-90 459-48 153 42 235 163 410 152 180-12 284-173 470-156 197 19 329 136 581 70v276H0V786Z"/>
+  <g stroke="#fff" stroke-opacity=".22" stroke-width="2">
+    <path d="M0 730c194-70 306-134 468-131 182 4 300 146 482 127 184-20 278-173 463-176 196-3 312 119 507 85"/>
+    <path d="M0 770c174-65 304-105 453-78 161 30 256 145 430 137 186-8 295-146 473-127 202 22 332 119 564 62"/>
+    <path d="M0 816c166-75 298-91 439-51 158 46 261 132 432 118 180-15 294-126 470-104 207 25 348 108 569 47"/>
+  </g>
+</svg>

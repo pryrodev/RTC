@@ -1,0 +1,291 @@
+"use client";
+
+import {
+  CarFront,
+  ChevronLeft,
+  ChevronRight,
+  ClipboardCheck,
+  CreditCard,
+  History,
+  LayoutDashboard,
+  Menu,
+  ReceiptText,
+  ScanLine,
+  ShieldCheck,
+  X,
+  type LucideIcon,
+} from "lucide-react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { useState, type ReactNode } from "react";
+import SignOutButton from "@/components/auth/sign-out-button";
+import DeviceActivationForm from "./device-activation-form";
+
+type OperatorNavigationItem = {
+  label: string;
+  href: string;
+  icon: LucideIcon;
+  available?: boolean;
+};
+
+const navigationGroups: { label: string; items: OperatorNavigationItem[] }[] = [
+  {
+    label: "Workspace",
+    items: [{ label: "Overview", href: "/operator", icon: LayoutDashboard, available: true }],
+  },
+  {
+    label: "Vehicle operations",
+    items: [
+      { label: "New operation", href: "/operator/operations/new", icon: ClipboardCheck, available: true },
+      { label: "Scan a vehicle", href: "/operator/scan", icon: ScanLine },
+      { label: "Vehicle registry", href: "/operator/vehicles", icon: CarFront },
+      { label: "Operation history", href: "/operator/history", icon: History, available: true },
+    ],
+  },
+  {
+    label: "Payments & receipts",
+    items: [
+      { label: "Payments", href: "/operator/payments", icon: CreditCard },
+      { label: "Receipts", href: "/operator/receipts", icon: ReceiptText },
+    ],
+  },
+];
+
+type OperatorShellProps = {
+  children: ReactNode;
+  user: { name: string; email: string };
+  borderName: string | null;
+  deviceLabel: string | null;
+};
+
+function isItemActive(pathname: string, href: string) {
+  return pathname === href || (href !== "/operator" && pathname.startsWith(`${href}/`));
+}
+
+function getPageTitle(pathname: string) {
+  return navigationGroups
+    .flatMap((group) => group.items)
+    .find((item) => isItemActive(pathname, item.href))?.label ?? "Operator workspace";
+}
+
+function getInitials(name: string) {
+  const initials = name
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => part.charAt(0))
+    .join("")
+    .toUpperCase();
+  return initials || "OP";
+}
+
+function OperatorSidebarContents({
+  collapsed,
+  pathname,
+  onNavigate,
+  onToggleCollapse,
+}: {
+  collapsed: boolean;
+  pathname: string;
+  onNavigate: () => void;
+  onToggleCollapse?: () => void;
+}) {
+  return (
+    <>
+      <div className={`flex h-[76px] shrink-0 items-center border-b border-white/10 ${collapsed ? "justify-between px-2" : "justify-between gap-3 px-5"}`}>
+        <div className={`flex min-w-0 items-center ${collapsed ? "gap-0" : "gap-3"}`}>
+          <span className={`flex shrink-0 items-center justify-center rounded-xl bg-[#078ece] font-bold text-white shadow-lg shadow-black/20 ${collapsed ? "size-8 text-xs" : "size-10 text-sm"}`}>
+            R
+          </span>
+          {!collapsed ? (
+            <div className="min-w-0">
+              <p className="truncate text-sm font-semibold tracking-wide text-white">RTC</p>
+              <p className="truncate text-[10px] uppercase tracking-[0.14em] text-white/80">Border operations</p>
+            </div>
+          ) : null}
+        </div>
+        {onToggleCollapse ? <button
+          aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+          aria-expanded={!collapsed}
+          className={`flex shrink-0 items-center justify-center rounded-lg text-white/90 transition hover:bg-white/15 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white ${collapsed ? "size-7" : "size-9"}`}
+          onClick={onToggleCollapse}
+          title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+          type="button"
+        >
+          {collapsed ? <ChevronRight aria-hidden="true" className="size-4" /> : <ChevronLeft aria-hidden="true" className="size-4" />}
+        </button> : null}
+      </div>
+
+      <nav aria-label="Operator navigation" className="min-h-0 flex-1 overflow-y-auto px-3 py-5">
+        {navigationGroups.map((group) => (
+          <div className="mb-6 last:mb-0" key={group.label}>
+            {!collapsed ? (
+              <p className="mb-2 px-3 text-[10px] font-semibold uppercase tracking-[0.16em] text-white/70">
+                {group.label}
+              </p>
+            ) : null}
+            <ul className="space-y-1">
+              {group.items.map((item) => {
+                const Icon = item.icon;
+                const active = isItemActive(pathname, item.href);
+                const className = [
+                  "group flex min-h-10 items-center rounded-xl text-[13px] font-medium transition-colors",
+                  collapsed ? "justify-center px-2" : "gap-3 px-3",
+                  active
+                    ? "bg-white/10 text-white shadow-sm ring-1 ring-inset ring-white/10"
+                    : item.available
+                      ? "text-white/90 hover:bg-white/[0.12] hover:text-white"
+                      : "cursor-not-allowed text-white/55",
+                ].join(" ");
+
+                return (
+                  <li key={item.href}>
+                    {item.available ? (
+                      <Link
+                        aria-current={active ? "page" : undefined}
+                        className={className}
+                        href={item.href}
+                        onClick={onNavigate}
+                        title={collapsed ? item.label : undefined}
+                      >
+                        <Icon aria-hidden="true" className={`size-[17px] shrink-0 ${active ? "text-white" : ""}`} />
+                        {!collapsed ? <span className="truncate">{item.label}</span> : <span className="sr-only">{item.label}</span>}
+                      </Link>
+                    ) : (
+                      <span
+                        aria-disabled="true"
+                        className={className}
+                        title={collapsed ? `${item.label} — coming soon` : undefined}
+                      >
+                        <Icon aria-hidden="true" className="size-[17px] shrink-0" />
+                        {!collapsed ? (
+                          <>
+                            <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                            <span className="rounded-md border border-white/25 px-1.5 py-0.5 text-[9px] font-medium uppercase tracking-wide text-white/75">
+                              Soon
+                            </span>
+                          </>
+                        ) : <span className="sr-only">{item.label}, coming soon</span>}
+                      </span>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        ))}
+      </nav>
+
+    </>
+  );
+}
+
+export default function OperatorShell({ children, user, borderName, deviceLabel }: OperatorShellProps) {
+  const pathname = usePathname();
+  const [collapsed, setCollapsed] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const hasAuthorizedDevice = Boolean(borderName && deviceLabel);
+  const pageTitle = getPageTitle(pathname);
+
+  return (
+    <div className="min-h-dvh bg-[#f4f7fa] text-slate-900">
+      {mobileOpen ? (
+        <div className="fixed inset-0 z-40 lg:hidden">
+          <button
+            aria-label="Close navigation menu"
+            className="absolute inset-0 bg-slate-950/45 backdrop-blur-[2px]"
+            onClick={() => setMobileOpen(false)}
+            type="button"
+          />
+          <aside className="absolute inset-y-0 left-0 flex w-[min(290px,85vw)] flex-col bg-[#078ece] shadow-2xl">
+            <div className="absolute right-3 top-5 z-10">
+              <button
+                aria-label="Close navigation menu"
+                className="flex size-9 items-center justify-center rounded-lg text-white/90 transition hover:bg-white/15 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+                onClick={() => setMobileOpen(false)}
+                type="button"
+              >
+                <X aria-hidden="true" className="size-4" />
+              </button>
+            </div>
+            <OperatorSidebarContents
+              collapsed={false}
+              pathname={pathname}
+              onNavigate={() => setMobileOpen(false)}
+            />
+          </aside>
+        </div>
+      ) : null}
+
+      <div className="flex min-h-dvh">
+        <aside
+          className={`sticky top-0 hidden h-dvh shrink-0 flex-col bg-[#078ece] text-white transition-[width] duration-200 ease-out lg:flex ${collapsed ? "w-[78px]" : "w-[272px]"}`}
+        >
+          <OperatorSidebarContents
+            collapsed={collapsed}
+            pathname={pathname}
+            onNavigate={() => undefined}
+            onToggleCollapse={() => setCollapsed((value) => !value)}
+          />
+        </aside>
+
+        <div className="flex min-w-0 flex-1 flex-col">
+          <header className="sticky top-0 z-30 flex h-[72px] shrink-0 items-center justify-between gap-4 border-b border-slate-200/80 bg-white/95 px-4 backdrop-blur sm:px-6 lg:px-8">
+            <div className="flex min-w-0 items-center gap-3">
+              <button
+                aria-label="Open navigation menu"
+                className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 text-slate-600 transition hover:border-slate-300 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#078ece] lg:hidden"
+                onClick={() => setMobileOpen(true)}
+                type="button"
+              >
+                <Menu aria-hidden="true" className="size-[18px]" />
+              </button>
+              <div className="min-w-0">
+                <div className="hidden items-center gap-2 text-[10px] font-medium uppercase tracking-[0.13em] text-slate-400 sm:flex">
+                  <span>RTC</span>
+                  <span aria-hidden="true">/</span>
+                  <span>Border operator</span>
+                </div>
+                <h1 className="truncate text-base font-semibold text-slate-900 sm:mt-0.5">{pageTitle}</h1>
+              </div>
+            </div>
+
+            <div className="flex shrink-0 items-center gap-3 sm:gap-5">
+              <div className={`hidden items-center gap-2 rounded-full border px-3 py-1.5 md:flex ${hasAuthorizedDevice ? "border-emerald-200 bg-emerald-50" : "border-amber-200 bg-amber-50"}`}>
+                {hasAuthorizedDevice ? (
+                  <ShieldCheck aria-hidden="true" className="size-3.5 text-emerald-700" />
+                ) : (
+                  <span aria-hidden="true" className="size-1.5 rounded-full bg-amber-500" />
+                )}
+                <span className={`text-[10px] font-medium ${hasAuthorizedDevice ? "text-emerald-800" : "text-amber-800"}`}>
+                  {hasAuthorizedDevice ? "Approved device" : "Device setup required"}
+                </span>
+              </div>
+              <div className="hidden h-8 w-px bg-slate-200 sm:block" />
+              <div className="flex max-w-[200px] items-center gap-2.5">
+                <span aria-hidden="true" className="flex size-9 shrink-0 items-center justify-center rounded-full bg-[#e4f4fb] text-xs font-semibold text-[#0678ad] ring-1 ring-inset ring-[#078ece]/15">
+                  {getInitials(user.name)}
+                </span>
+                <div className="hidden min-w-0 sm:block">
+                  <p className="truncate text-xs font-semibold text-slate-800">{user.name}</p>
+                  <p className="truncate text-[10px] text-slate-500">{user.email}</p>
+                </div>
+              </div>
+              <SignOutButton />
+            </div>
+          </header>
+
+          <main className="w-full flex-1 px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
+            <div className="mx-auto w-full max-w-[1500px]">
+              {hasAuthorizedDevice ? children : <DeviceActivationForm />}
+            </div>
+          </main>
+
+          <footer className="border-t border-slate-200/80 px-4 py-4 text-center text-[10px] text-slate-400 sm:px-6 lg:px-8">
+            RTC staff system <span aria-hidden="true">·</span> {borderName ?? "Border operator setup"}
+          </footer>
+        </div>
+      </div>
+    </div>
+  );
+}

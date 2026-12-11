@@ -1,0 +1,43 @@
+import { z } from "zod";
+
+const country = z.string().trim().toUpperCase().regex(/^[A-Z]{2}$/);
+const plate = z.string().trim().toUpperCase().regex(/^[A-Z0-9\s-]{2,40}$/).transform((value) => value.replace(/[\s-]+/g, "")).pipe(z.string().regex(/^[A-Z0-9]{2,32}$/));
+const safeKey = z.string().trim().min(8).max(100).regex(/^[A-Za-z0-9:_-]+$/);
+
+export const operationStatusSchema = z.enum([
+  "INITIATED", "VEHICLE_VERIFIED", "ASSESSED", "AWAITING_PAYMENT", "UNDER_REVIEW", "READY_FOR_CLEARANCE", "CLEARED", "CANCELLED",
+]);
+export const paymentStatusFilterSchema = z.enum(["all", "NO_ATTEMPTS", "CREATED", "PENDING", "VERIFIED_PAID", "FAILED", "EXPIRED", "REVIEW_REQUIRED", "REVERSED", "REFUNDED"]);
+
+export const operationSearchSchema = z.object({
+  search: z.string().trim().max(100).default(""),
+  borderPostId: z.uuid().optional(), operatorUserId: z.uuid().optional(), groupId: z.uuid().optional(), categoryId: z.uuid().optional(),
+  registrationCountry: country.optional(), movementDirection: z.enum(["ENTRY", "EXIT"]).optional(),
+  status: operationStatusSchema.optional(), paymentStatus: paymentStatusFilterSchema.default("all"), currency: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/).optional(),
+  fromDate: z.iso.date().optional(), toDate: z.iso.date().optional(), sort: z.enum(["newest", "oldest", "reference"]).default("newest"),
+  page: z.coerce.number().int().min(1).default(1),
+}).superRefine((data, context) => {
+  if (data.fromDate && data.toDate && data.toDate < data.fromDate) context.addIssue({ code: "custom", path: ["toDate"], message: "End date must not come before the start date." });
+});
+
+export const createOperationSchema = z.object({
+  vehicleId: z.uuid(), movementDirection: z.enum(["ENTRY", "EXIT"]), idempotencyKey: safeKey,
+});
+export const verifyVehicleSchema = z.object({ confirmed: z.literal(true), observedPlate: plate, observedCountry: country });
+export const assessOperationSchema = z.object({
+  idempotencyKey: safeKey,
+  currency: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/).optional(),
+});
+export const operationReasonSchema = z.object({ reason: z.string().trim().min(5).max(2000) });
+export const operatorVehicleSearchSchema = z.object({ search: z.string().trim().max(100).default(""), issuingCountry: country.optional(), page: z.coerce.number().int().min(1).default(1) });
+export const registerOperatorVehicleSchema = z.object({
+  normalizedPlate: plate, issuingCountry: country, categoryId: z.uuid(),
+  grossWeight: z.string().trim().regex(/^(?:0|[1-9]\d{0,8})(?:\.\d{1,3})?$/).optional().or(z.literal("")),
+  axleCount: z.coerce.number().int().min(1).max(100).optional().or(z.literal("")),
+  seatingCapacity: z.coerce.number().int().min(1).max(1000).optional().or(z.literal("")),
+  vehicleUsage: z.string().trim().max(80).optional(), trailerConfiguration: z.string().trim().max(80).optional(),
+});
+
+export type OperationSearch = z.infer<typeof operationSearchSchema>;
+export type CreateOperationInput = z.infer<typeof createOperationSchema>;
+export type AssessOperationInput = z.infer<typeof assessOperationSchema>;

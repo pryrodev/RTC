@@ -1,0 +1,40 @@
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_NAME:-border_tax}
+      POSTGRES_USER: ${DB_USER:-rtc}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-rtc_dev_only}
+    ports:
+      - "${DB_PORT:-5432}:5432"
+    volumes:
+      - rtc-postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-rtc} -d ${DB_NAME:-border_tax}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  db-mysql:
+    image: mysql:8.4
+    profiles: ["mysql"]
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ${DB_NAME:-border_tax}
+      MYSQL_USER: ${DB_USER:-rtc}
+      MYSQL_PASSWORD: ${DB_PASSWORD:-rtc_dev_only}
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-rtc_root_dev_only}
+    ports:
+      - "${DB_PORT:-3306}:3306"
+    volumes:
+      - rtc-mysql:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u\"$${MYSQL_USER}\" -p\"$${MYSQL_PASSWORD}\" --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  rtc-postgres:
+  rtc-mysql:

@@ -1,0 +1,557 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/postgresql"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum StaffRole {
+  CENTRAL_ADMIN
+  BORDER_OPERATOR
+  FINANCE
+  AUDITOR
+}
+
+enum DeviceStatus {
+  ENROLLED
+  APPROVED
+  REVOKED
+}
+
+enum TaxRuleStatus {
+  DRAFT
+  APPROVED
+  INACTIVE
+}
+
+enum RegistrationCountryScope {
+  LOCAL
+  FOREIGN
+  ALL
+}
+
+enum MovementDirection {
+  ENTRY
+  EXIT
+  BOTH
+  NOT_APPLICABLE
+}
+
+enum ChargingFrequency {
+  PER_CROSSING
+  DAILY
+  MONTHLY
+  ANNUALLY
+}
+
+enum TaxCalculationMethod {
+  FIXED
+  PER_TONNE
+  PER_AXLE
+}
+
+enum TaxExemptionStatus {
+  DRAFT
+  APPROVED
+  INACTIVE
+}
+
+enum OperationStatus {
+  INITIATED
+  VEHICLE_VERIFIED
+  ASSESSED
+  AWAITING_PAYMENT
+  UNDER_REVIEW
+  READY_FOR_CLEARANCE
+  CLEARED
+  CANCELLED
+}
+
+enum BorderMovementDirection {
+  ENTRY
+  EXIT
+}
+
+enum PaymentAttemptStatus {
+  CREATED
+  PENDING
+  VERIFIED_PAID
+  FAILED
+  EXPIRED
+  REVIEW_REQUIRED
+  REVERSED
+  REFUNDED
+}
+
+model User {
+  id                          String               @id
+  name                        String
+  email                       String               @unique
+  emailVerified               Boolean              @default(false)
+  image                       String?
+  twoFactorEnabled            Boolean              @default(false)
+  createdAt                   DateTime             @default(now())
+  updatedAt                   DateTime             @updatedAt
+  sessions                    Session[]
+  accounts                    Account[]
+  staffProfile                StaffProfile?
+  borderAssignments           BorderAssignment[]
+  twoFactor                   TwoFactor?
+  auditEvents                 AuditLog[]
+  createdTaxRules             TaxRuleIdentity[]    @relation("TaxRuleCreator")
+  createdRuleVersions         TaxRule[]            @relation("TaxRuleVersionCreator")
+  approvedRuleVersions        TaxRule[]            @relation("TaxRuleVersionApprover")
+  verifiedRuleReferences      TaxRule[]            @relation("TaxRuleReferenceVerifier")
+  createdTaxExemptions        TaxExemption[]       @relation("TaxExemptionCreator")
+  approvedTaxExemptions       TaxExemption[]       @relation("TaxExemptionApprover")
+  verifiedExemptionReferences TaxExemption[]       @relation("TaxExemptionReferenceVerifier")
+  borderOperations            BorderOperation[]    @relation("OperationOperator")
+  operationEvents             OperationEvent[]     @relation("OperationEventActor")
+  vehicleVerifications        VehicleOcrEvidence[] @relation("VehicleOcrVerifier")
+}
+
+model Session {
+  id        String   @id
+  expiresAt DateTime
+  token     String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  ipAddress String?
+  userAgent String?
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Account {
+  id                    String    @id
+  accountId             String
+  providerId            String
+  userId                String
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accessToken           String?   @db.Text
+  refreshToken          String?   @db.Text
+  idToken               String?   @db.Text
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?   @db.Text
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@index([userId])
+}
+
+model Verification {
+  id         String   @id
+  identifier String
+  value      String   @db.Text
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([identifier])
+}
+
+model TwoFactor {
+  id                      String    @id
+  userId                  String    @unique
+  user                    User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  secret                  String    @db.Text
+  backupCodes             String    @db.Text
+  verified                Boolean   @default(false)
+  failedVerificationCount Int       @default(0)
+  lockedUntil             DateTime?
+}
+
+model StaffProfile {
+  id        String    @id @default(uuid())
+  userId    String    @unique
+  role      StaffRole
+  active    Boolean   @default(true)
+  phone     String?   @db.VarChar(30)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  user      User      @relation(fields: [userId], references: [id], onDelete: Restrict)
+}
+
+model BorderPost {
+  id          String             @id @default(uuid())
+  code        String             @unique
+  name        String
+  active      Boolean            @default(true)
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+  assignments BorderAssignment[]
+  devices     Device[]
+  auditEvents AuditLog[]
+  operations  BorderOperation[]
+}
+
+model VehicleGroup {
+  id          String            @id @default(uuid())
+  code        String            @unique @db.VarChar(32)
+  name        String            @db.VarChar(120)
+  description String?           @db.Text
+  active      Boolean           @default(true)
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+  categories  VehicleCategory[]
+}
+
+model VehicleCategory {
+  id          String       @id @default(uuid())
+  code        String       @unique @db.VarChar(32)
+  name        String       @db.VarChar(120)
+  description String?      @db.Text
+  groupId     String
+  active      Boolean      @default(true)
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  group       VehicleGroup @relation(fields: [groupId], references: [id], onDelete: Restrict)
+  taxRules    TaxRule[]
+  vehicles    Vehicle[]
+
+  @@index([groupId, active])
+}
+
+model Vehicle {
+  id                   String            @id @default(uuid())
+  normalizedPlate      String            @db.VarChar(32)
+  issuingCountry       String            @db.Char(2)
+  categoryId           String
+  grossWeight          Decimal?          @db.Decimal(12, 3)
+  axleCount            Int?
+  seatingCapacity      Int?
+  vehicleUsage         String?           @db.VarChar(80)
+  trailerConfiguration String?           @db.VarChar(80)
+  createdAt            DateTime          @default(now())
+  updatedAt            DateTime          @updatedAt
+  category             VehicleCategory   @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  operations           BorderOperation[]
+
+  @@unique([normalizedPlate, issuingCountry])
+  @@index([categoryId, createdAt])
+  @@index([issuingCountry, createdAt])
+}
+
+model TaxRuleIdentity {
+  id          String    @id @default(uuid())
+  code        String    @unique @db.VarChar(32)
+  name        String    @db.VarChar(120)
+  description String?   @db.Text
+  taxTypeId   String
+  createdById String
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  taxType     TaxType   @relation(fields: [taxTypeId], references: [id], onDelete: Restrict)
+  createdBy   User      @relation("TaxRuleCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  versions    TaxRule[]
+
+  @@index([taxTypeId, createdAt])
+}
+
+model TaxRule {
+  id                         String                    @id @default(uuid())
+  ruleIdentityId             String?
+  categoryId                 String
+  movementType               String                    @db.VarChar(64)
+  version                    Int
+  currency                   String                    @db.Char(3)
+  currencyCode               String?                   @db.Char(3)
+  amount                     Decimal                   @db.Decimal(20, 6)
+  registrationCountryScope   RegistrationCountryScope?
+  includedCountries          Json?
+  excludedCountries          Json?
+  movementDirection          MovementDirection?
+  chargingFrequency          ChargingFrequency         @default(PER_CROSSING)
+  calculationMethod          TaxCalculationMethod      @default(FIXED)
+  minimumGrossWeight         Decimal?                  @db.Decimal(12, 3)
+  maximumGrossWeight         Decimal?                  @db.Decimal(12, 3)
+  minimumAxleCount           Int?
+  maximumAxleCount           Int?
+  vehicleUsage               String?                   @db.VarChar(80)
+  trailerConfiguration       String?                   @db.VarChar(80)
+  legalReference             String?                   @db.VarChar(500)
+  legalReferenceVerifiedAt   DateTime?
+  legalReferenceVerifiedById String?
+  effectiveFrom              DateTime                  @db.Date
+  effectiveTo                DateTime?                 @db.Date
+  status                     TaxRuleStatus             @default(DRAFT)
+  createdById                String?
+  approvedById               String?
+  approvedAt                 DateTime?
+  approvalReason             String?                   @db.Text
+  deactivationReason         String?                   @db.Text
+  deactivatedAt              DateTime?
+  createdAt                  DateTime                  @default(now())
+  updatedAt                  DateTime                  @updatedAt
+  identity                   TaxRuleIdentity?          @relation(fields: [ruleIdentityId], references: [id], onDelete: Restrict)
+  category                   VehicleCategory           @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  currencyRecord             Currency?                 @relation(fields: [currencyCode], references: [code], onDelete: Restrict)
+  createdBy                  User?                     @relation("TaxRuleVersionCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  approvedBy                 User?                     @relation("TaxRuleVersionApprover", fields: [approvedById], references: [id], onDelete: Restrict)
+  legalReferenceVerifiedBy   User?                     @relation("TaxRuleReferenceVerifier", fields: [legalReferenceVerifiedById], references: [id], onDelete: Restrict)
+  assessments                TaxAssessmentLine[]
+
+  @@unique([ruleIdentityId, version])
+  @@index([status, effectiveFrom, effectiveTo])
+  @@index([categoryId, movementDirection, currency, status])
+  @@index([ruleIdentityId, status])
+}
+
+model TaxType {
+  id             String                @id @default(uuid())
+  code           String                @unique @db.VarChar(32)
+  name           String                @db.VarChar(120)
+  description    String?               @db.Text
+  allowStacking  Boolean               @default(false)
+  active         Boolean               @default(true)
+  createdAt      DateTime              @default(now())
+  updatedAt      DateTime              @updatedAt
+  ruleIdentities TaxRuleIdentity[]
+  exemptions     TaxExemptionTaxType[]
+}
+
+model Currency {
+  code          String    @id @db.Char(3)
+  name          String    @db.VarChar(120)
+  decimalPlaces Int
+  active        Boolean   @default(true)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  taxRules      TaxRule[]
+}
+
+model TaxExemption {
+  id                          String                   @id @default(uuid())
+  code                        String                   @unique @db.VarChar(32)
+  name                        String                   @db.VarChar(120)
+  description                 String?                  @db.Text
+  registrationCountryScope    RegistrationCountryScope
+  includedCountries           Json?
+  excludedCountries           Json?
+  reason                      String                   @db.Text
+  legalReference              String?                  @db.VarChar(500)
+  legalReferenceVerifiedAt    DateTime?
+  legalReferenceVerifiedById  String?
+  supportingEvidenceReference String?                  @db.VarChar(500)
+  effectiveFrom               DateTime                 @db.Date
+  effectiveTo                 DateTime?                @db.Date
+  status                      TaxExemptionStatus       @default(DRAFT)
+  createdById                 String
+  approvedById                String?
+  approvedAt                  DateTime?
+  approvalReason              String?                  @db.Text
+  deactivationReason          String?                  @db.Text
+  deactivatedAt               DateTime?
+  createdAt                   DateTime                 @default(now())
+  updatedAt                   DateTime                 @updatedAt
+  createdBy                   User                     @relation("TaxExemptionCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  approvedBy                  User?                    @relation("TaxExemptionApprover", fields: [approvedById], references: [id], onDelete: Restrict)
+  legalReferenceVerifiedBy    User?                    @relation("TaxExemptionReferenceVerifier", fields: [legalReferenceVerifiedById], references: [id], onDelete: Restrict)
+  applicableTaxTypes          TaxExemptionTaxType[]
+
+  @@index([status, effectiveFrom, effectiveTo])
+}
+
+model TaxExemptionTaxType {
+  exemptionId String
+  taxTypeId   String
+  exemption   TaxExemption @relation(fields: [exemptionId], references: [id], onDelete: Restrict)
+  taxType     TaxType      @relation(fields: [taxTypeId], references: [id], onDelete: Restrict)
+
+  @@id([exemptionId, taxTypeId])
+  @@index([taxTypeId])
+}
+
+model TaxAssessment {
+  id              String              @id @default(uuid())
+  operationKey    String              @unique @db.VarChar(100)
+  idempotencyKey  String              @unique @db.VarChar(100)
+  decision        String              @db.VarChar(40)
+  currencyTotals  Json
+  snapshot        Json
+  createdAt       DateTime            @default(now())
+  operationId     String?             @unique
+  operation       BorderOperation?    @relation(fields: [operationId], references: [id], onDelete: Restrict)
+  lines           TaxAssessmentLine[]
+  paymentAttempts PaymentAttempt[]
+  receipt         Receipt?
+
+  @@index([decision, createdAt])
+}
+
+model TaxAssessmentLine {
+  id           String        @id @default(uuid())
+  assessmentId String
+  taxRuleId    String
+  taxTypeCode  String        @db.VarChar(32)
+  currency     String        @db.Char(3)
+  amount       Decimal       @db.Decimal(20, 6)
+  ruleSnapshot Json
+  assessment   TaxAssessment @relation(fields: [assessmentId], references: [id], onDelete: Restrict)
+  taxRule      TaxRule       @relation(fields: [taxRuleId], references: [id], onDelete: Restrict)
+
+  @@unique([assessmentId, taxRuleId])
+  @@index([taxRuleId])
+}
+
+model BorderAssignment {
+  id           String     @id @default(uuid())
+  userId       String
+  borderPostId String
+  active       Boolean    @default(true)
+  createdAt    DateTime   @default(now())
+  user         User       @relation(fields: [userId], references: [id], onDelete: Restrict)
+  borderPost   BorderPost @relation(fields: [borderPostId], references: [id], onDelete: Restrict)
+
+  @@unique([userId, borderPostId])
+  @@index([userId, active])
+  @@index([borderPostId, active])
+}
+
+model Device {
+  id             String            @id @default(uuid())
+  borderPostId   String?
+  label          String
+  serialNumber   String?           @unique @db.VarChar(100)
+  manufacturer   String?           @db.VarChar(100)
+  model          String?           @db.VarChar(100)
+  credentialHash String            @unique
+  status         DeviceStatus      @default(ENROLLED)
+  createdAt      DateTime          @default(now())
+  lastSeenAt     DateTime?
+  revokedAt      DateTime?
+  borderPost     BorderPost?       @relation(fields: [borderPostId], references: [id], onDelete: Restrict)
+  operations     BorderOperation[]
+
+  @@index([borderPostId, status])
+}
+
+model BorderOperation {
+  id                 String                  @id @default(uuid())
+  reference          String                  @unique @db.VarChar(32)
+  idempotencyKey     String                  @unique @db.VarChar(100)
+  movementDirection  BorderMovementDirection
+  status             OperationStatus         @default(INITIATED)
+  vehicleId          String
+  borderPostId       String
+  operatorUserId     String
+  deviceId           String
+  vehicleSnapshot    Json?
+  verifiedAt         DateTime?
+  assessedAt         DateTime?
+  clearedAt          DateTime?
+  cancelledAt        DateTime?
+  cancellationReason String?                 @db.Text
+  reviewReason       String?                 @db.Text
+  createdAt          DateTime                @default(now())
+  updatedAt          DateTime                @updatedAt
+  vehicle            Vehicle                 @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
+  borderPost         BorderPost              @relation(fields: [borderPostId], references: [id], onDelete: Restrict)
+  operator           User                    @relation("OperationOperator", fields: [operatorUserId], references: [id], onDelete: Restrict)
+  device             Device                  @relation(fields: [deviceId], references: [id], onDelete: Restrict)
+  assessment         TaxAssessment?
+  events             OperationEvent[]
+  ocrEvidence        VehicleOcrEvidence[]
+
+  @@index([borderPostId, createdAt])
+  @@index([operatorUserId, createdAt])
+  @@index([vehicleId, createdAt])
+  @@index([status, createdAt])
+}
+
+model OperationEvent {
+  id          String           @id @default(uuid())
+  operationId String
+  actorUserId String
+  eventType   String           @db.VarChar(64)
+  fromStatus  OperationStatus?
+  toStatus    OperationStatus?
+  reason      String?          @db.Text
+  summary     String           @db.Text
+  createdAt   DateTime         @default(now())
+  operation   BorderOperation  @relation(fields: [operationId], references: [id], onDelete: Restrict)
+  actor       User             @relation("OperationEventActor", fields: [actorUserId], references: [id], onDelete: Restrict)
+
+  @@index([operationId, createdAt])
+}
+
+model VehicleOcrEvidence {
+  id               String          @id @default(uuid())
+  operationId      String
+  provider         String?         @db.VarChar(80)
+  model            String?         @db.VarChar(120)
+  recognizedPlate  String          @db.VarChar(32)
+  confidence       Decimal?        @db.Decimal(5, 4)
+  correctedPlate   String?         @db.VarChar(32)
+  verifiedByUserId String?
+  verifiedAt       DateTime?
+  createdAt        DateTime        @default(now())
+  operation        BorderOperation @relation(fields: [operationId], references: [id], onDelete: Restrict)
+  verifiedBy       User?           @relation("VehicleOcrVerifier", fields: [verifiedByUserId], references: [id], onDelete: Restrict)
+
+  @@index([operationId, createdAt])
+}
+
+model PaymentAttempt {
+  id                 String               @id @default(uuid())
+  assessmentId       String
+  provider           String               @db.VarChar(60)
+  merchantReference  String               @unique @db.VarChar(100)
+  providerTrackingId String?              @unique @db.VarChar(120)
+  channel            String?              @db.VarChar(40)
+  amount             Decimal              @db.Decimal(20, 6)
+  currency           String               @db.Char(3)
+  status             PaymentAttemptStatus @default(CREATED)
+  verifiedAt         DateTime?
+  createdAt          DateTime             @default(now())
+  updatedAt          DateTime             @updatedAt
+  assessment         TaxAssessment        @relation(fields: [assessmentId], references: [id], onDelete: Restrict)
+  events             PaymentEvent[]
+  receipt            Receipt?
+
+  @@index([assessmentId, status])
+}
+
+model PaymentEvent {
+  id               String         @id @default(uuid())
+  paymentAttemptId String
+  deduplicationKey String         @unique @db.VarChar(160)
+  eventMetadata    Json
+  receivedAt       DateTime       @default(now())
+  paymentAttempt   PaymentAttempt @relation(fields: [paymentAttemptId], references: [id], onDelete: Restrict)
+
+  @@index([paymentAttemptId, receivedAt])
+}
+
+model Receipt {
+  id               String         @id @default(uuid())
+  assessmentId     String         @unique
+  paymentAttemptId String         @unique
+  receiptNumber    String         @unique @db.VarChar(80)
+  issuedAt         DateTime       @default(now())
+  assessment       TaxAssessment  @relation(fields: [assessmentId], references: [id], onDelete: Restrict)
+  paymentAttempt   PaymentAttempt @relation(fields: [paymentAttemptId], references: [id], onDelete: Restrict)
+}
+
+model AuditLog {
+  id           String      @id @default(uuid())
+  actorUserId  String
+  borderPostId String?
+  action       String
+  targetType   String
+  targetId     String
+  summary      String?     @db.Text
+  createdAt    DateTime    @default(now())
+  actor        User        @relation(fields: [actorUserId], references: [id], onDelete: Restrict)
+  borderPost   BorderPost? @relation(fields: [borderPostId], references: [id], onDelete: Restrict)
+
+  @@index([actorUserId, createdAt])
+  @@index([borderPostId, createdAt])
+  @@index([targetType, targetId])
+}
