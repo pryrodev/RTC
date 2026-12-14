@@ -13,6 +13,7 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { generateBorderPostCode } from "@/modules/borders/schema";
 
 export type BorderPostRecord = {
   id: string;
@@ -48,11 +49,11 @@ export default function BorderPostsManager({ initialData }: BorderPostsManagerPr
   const [isSaving, setIsSaving] = useState(false);
   const [editor, setEditor] = useState<EditorState | null>(null);
   const [statusConfirmation, setStatusConfirmation] = useState<StatusConfirmation | null>(null);
-  const [code, setCode] = useState("");
   const [name, setName] = useState("");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const initialFetch = useRef(true);
+  const generatedCode = name.trim().length >= 2 ? generateBorderPostCode(name) : "";
 
   useEffect(() => {
     if (initialFetch.current) {
@@ -89,7 +90,6 @@ export default function BorderPostsManager({ initialData }: BorderPostsManagerPr
   }, [page, refreshKey, search, status]);
 
   function openCreateDialog() {
-    setCode("");
     setName("");
     setErrorMessage(null);
     setEditor({ mode: "create" });
@@ -97,7 +97,6 @@ export default function BorderPostsManager({ initialData }: BorderPostsManagerPr
 
   function openEditDialog(borderPost: BorderPostRecord) {
     setName(borderPost.name);
-    setCode(borderPost.code);
     setErrorMessage(null);
     setEditor({ mode: "edit", borderPost });
   }
@@ -112,7 +111,7 @@ export default function BorderPostsManager({ initialData }: BorderPostsManagerPr
       const response = await fetch("/api/admin/borders", {
         method: editor.mode === "create" ? "POST" : "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(editor.mode === "create" ? { code, name } : { id: editor.borderPost.id, name }),
+        body: JSON.stringify(editor.mode === "create" ? { name } : { id: editor.borderPost.id, name }),
       });
       const payload = await response.json() as { error?: string };
       if (!response.ok) {
@@ -334,38 +333,17 @@ export default function BorderPostsManager({ initialData }: BorderPostsManagerPr
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h3 className="text-base font-semibold text-slate-900" id="border-editor-title">{editor.mode === "create" ? "Add border post" : "Edit border post"}</h3>
-                <p className="mt-1 text-xs leading-5 text-slate-500">Border codes identify locations in staff assignments.</p>
+                <p className="mt-1 text-xs leading-5 text-slate-500">The border code is generated from its name and stays fixed after creation.</p>
               </div>
               <button aria-label="Close dialog" className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700" disabled={isSaving} onClick={() => setEditor(null)} type="button">
                 <X aria-hidden="true" className="size-4" />
               </button>
             </div>
             <form className="mt-5 space-y-4" onSubmit={saveBorderPost}>
-              {editor.mode === "create" ? (
-                <label className="block space-y-1.5 text-xs font-medium text-slate-700">
-                  <span>Border code</span>
-                  <input
-                    autoComplete="off"
-                    autoFocus
-                    className="h-10 w-full rounded-xl border border-slate-200 px-3 font-mono text-xs uppercase text-slate-800 outline-none focus:border-[#078ece]/50 focus:ring-4 focus:ring-[#078ece]/10"
-                    maxLength={32}
-                    onChange={(event) => setCode(event.target.value.toUpperCase())}
-                    placeholder="BORDER_A"
-                    required
-                    value={code}
-                  />
-                  <span className="block text-[10px] font-normal text-slate-400">2–32 letters, numbers, hyphens or underscores</span>
-                </label>
-              ) : (
-                <div className="space-y-1.5 text-xs font-medium text-slate-700">
-                  <span className="block">Border code</span>
-                  <span className="inline-flex rounded-lg bg-slate-100 px-3 py-2 font-mono text-xs text-slate-600">{code}</span>
-                  <span className="block text-[10px] font-normal text-slate-400">Codes stay fixed after creation because assignments refer to this location.</span>
-                </div>
-              )}
               <label className="block space-y-1.5 text-xs font-medium text-slate-700">
                 <span>Border post name</span>
                 <input
+                  autoFocus
                   className="h-10 w-full rounded-xl border border-slate-200 px-3 text-xs text-slate-800 outline-none focus:border-[#078ece]/50 focus:ring-4 focus:ring-[#078ece]/10"
                   maxLength={120}
                   minLength={2}
@@ -375,6 +353,13 @@ export default function BorderPostsManager({ initialData }: BorderPostsManagerPr
                   value={name}
                 />
               </label>
+              <div className="space-y-1.5 text-xs font-medium text-slate-700">
+                <span className="block">Border code</span>
+                <output aria-live="polite" className="flex h-10 w-full items-center rounded-xl border border-slate-200 bg-slate-50 px-3 font-mono text-xs text-slate-700">
+                  {editor.mode === "edit" ? editor.borderPost.code : generatedCode || "Enter a name to generate the code"}
+                </output>
+                <span className="block text-[10px] font-normal text-slate-400">{editor.mode === "create" ? "Generated from the name. A suffix is added if the code already exists." : "Codes stay fixed after creation because assignments refer to this location."}</span>
+              </div>
               {errorMessage ? <p className="text-xs text-red-700" role="alert">{errorMessage}</p> : null}
               <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
                 <button className="h-9 rounded-xl px-3 text-xs font-medium text-slate-600 hover:bg-slate-100" disabled={isSaving} onClick={() => setEditor(null)} type="button">Cancel</button>

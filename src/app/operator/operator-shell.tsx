@@ -37,7 +37,7 @@ const navigationGroups: { label: string; items: OperatorNavigationItem[] }[] = [
     label: "Vehicle operations",
     items: [
       { label: "New operation", href: "/operator/operations/new", icon: ClipboardCheck, available: true },
-      { label: "Scan a vehicle", href: "/operator/scan", icon: ScanLine },
+      { label: "Scan a vehicle", href: "/operator/scan", icon: ScanLine, available: true },
       { label: "Vehicle registry", href: "/operator/vehicles", icon: CarFront },
       { label: "Operation history", href: "/operator/history", icon: History, available: true },
     ],
@@ -46,7 +46,7 @@ const navigationGroups: { label: string; items: OperatorNavigationItem[] }[] = [
     label: "Payments & receipts",
     items: [
       { label: "Payments", href: "/operator/payments", icon: CreditCard },
-      { label: "Receipts", href: "/operator/receipts", icon: ReceiptText },
+      { label: "Receipts", href: "/operator/receipts", icon: ReceiptText, available: true },
     ],
   },
 ];

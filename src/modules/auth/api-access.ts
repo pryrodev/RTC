@@ -28,6 +28,16 @@ export async function getCentralAdminApiAccess() {
   return { actorUserId: session.user.id };
 }
 
+export async function getReportsApiAccess() {
+  const session = await auth.api.getSession({ headers: await headers() });
+  if (!session) return { denial: Response.json({ error: "Sign in to continue." }, { status: 401 }) };
+  const profile = await prisma.staffProfile.findUnique({ where: { userId: session.user.id }, include: { user: { select: { twoFactorEnabled: true } } } });
+  if (!profile?.active || (profile.role !== StaffRole.CENTRAL_ADMIN && profile.role !== StaffRole.FINANCE) || (process.env.NODE_ENV === "production" && !profile.user.twoFactorEnabled)) {
+    return { denial: Response.json({ error: "Central administrator or finance access is required." }, { status: 403 }) };
+  }
+  return { actorUserId: session.user.id, role: profile.role };
+}
+
 export async function getBorderOperatorApiAccess() {
   const session = await auth.api.getSession({ headers: await headers() });
   if (!session) return { denial: Response.json({ error: "Sign in to continue." }, { status: 401 }) };

@@ -3,6 +3,7 @@ import {
   borderPostSearchSchema,
   createBorderPostSchema,
   updateBorderPostSchema,
+  generateBorderPostCode,
   type BorderPostSearch,
   type CreateBorderPostInput,
   type UpdateBorderPostInput,
@@ -47,7 +48,14 @@ export async function listBorderPosts(input: BorderPostSearch) {
 export async function createBorderPost(input: CreateBorderPostInput, actorUserId: string) {
   const data = createBorderPostSchema.parse(input);
   return prisma.$transaction(async (transaction) => {
-    const borderPost = await transaction.borderPost.create({ data });
+    const baseCode = generateBorderPostCode(data.name);
+    let code = baseCode;
+    let suffix = 2;
+    while (await transaction.borderPost.findUnique({ where: { code }, select: { id: true } })) {
+      const tail = `_${suffix++}`;
+      code = `${baseCode.slice(0, 32 - tail.length)}${tail}`;
+    }
+    const borderPost = await transaction.borderPost.create({ data: { ...data, code } });
     await transaction.auditLog.create({
       data: {
         actorUserId,

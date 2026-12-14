@@ -17,6 +17,19 @@ This repository implements the Rwanda Border Vehicle Tax Collection System descr
 - Follow the phase order and acceptance criteria in `README.md`. Run and report applicable lint, type checks, tests, migrations, and builds for each phase; never claim a check passed unless it ran.
 - Keep `README.md` accurate as architecture and commands change. Document unresolved policy decisions and distinguish mocks from real integrations.
 - Never run destructive database commands against production.
+- Payment attempts are financial history: never hard-delete them, accept client amounts, trust callback success, or let an administrator manually mark them paid. Only server-side Pesapal status verification with matching tracking ID, merchant reference, amount and currency may issue a receipt.
+- Pesapal hosted checkout requires a payer email or phone. Collect it transiently for the provider request; never save it in payment events, audit logs, or RTC tables. Never collect card data, CVV, PINs, or mobile-money credentials.
+- Keep payment, verification, and reconciliation statuses separate. A verified payment may move an operation only to READY_FOR_CLEARANCE; it never completes clearance. Do not enable refunds until provider support and stakeholder authorization are confirmed.
+
+## Reporting constraints
+
+- Build reports from existing authorized domain records. Do not introduce duplicate reporting tables or fictional statistics.
+- Enforce report-role authorization in server pages and route handlers. Finance access is limited to explicitly authorized financial reports; UI visibility alone is not authorization.
+- Use Africa/Kigali date boundaries converted to UTC, Zod-validated URL filters, and database-backed filter values.
+- Keep currencies separate and calculate money with Prisma Decimal. Count only server-verified provider transactions as collected revenue; subtract confirmed refunds and reversals without double counting. Preserve duplicate successful transactions and flag them for reconciliation.
+- Use immutable operation and assessment snapshots for historical reporting when available. Never label an assessment overdue without an authorized deadline or claim verified provider payments are settled funds.
+- Prevent CSV formula injection, bound or stream exports, omit identity data and provider payloads, and audit sensitive report exports. PDF downloads must be generated as a purpose-designed report document rather than a print of the dashboard UI.
+- Document unavailable report sources instead of estimating them. Update README.md when report definitions, permissions, or export behavior changes.
 
 <!-- BEGIN:nextjs-agent-rules -->
 

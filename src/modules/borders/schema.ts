@@ -6,8 +6,19 @@ export const borderPostSearchSchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
 });
 
+export function generateBorderPostCode(name: string) {
+  const code = name
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 32)
+    .replace(/_+$/g, "");
+  return code.length >= 2 ? code : "BORDER_POST";
+}
+
 export const createBorderPostSchema = z.object({
-  code: z.string().trim().toUpperCase().regex(/^[A-Z0-9][A-Z0-9_-]{1,31}$/, "Use 2–32 letters, numbers, hyphens or underscores."),
   name: z.string().trim().min(2).max(120),
 });
 

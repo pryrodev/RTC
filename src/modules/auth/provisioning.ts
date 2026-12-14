@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { hashPassword } from "better-auth/crypto";
 import { DeviceStatus, StaffRole } from "@/generated/postgresql/client";
 import { prisma } from "@/lib/prisma";
-import { createDeviceCredential } from "@/modules/auth/device-credentials";
+import { createDeviceActivationCode } from "@/modules/auth/device-credentials";
 import { z } from "zod";
 
 const operatorProvisioningSchema = z.object({
@@ -20,7 +20,6 @@ export async function provisionBorderOperator(input: OperatorProvisioningInput) 
   const { name, email, password, borderCode, borderName, deviceLabel } =
     operatorProvisioningSchema.parse(input);
   const passwordHash = await hashPassword(password);
-  const { credential, credentialHash } = createDeviceCredential();
   const userId = randomUUID();
 
   const result = await prisma.$transaction(async (transaction) => {
@@ -35,6 +34,11 @@ export async function provisionBorderOperator(input: OperatorProvisioningInput) 
       borderPost = await transaction.borderPost.create({
         data: { code: borderCode, name: borderName, active: true },
       });
+    }
+
+    let { credential, credentialHash } = createDeviceActivationCode();
+    while (await transaction.device.findUnique({ where: { credentialHash }, select: { id: true } })) {
+      ({ credential, credentialHash } = createDeviceActivationCode());
     }
 
     const user = await transaction.user.create({
@@ -70,13 +74,18 @@ export async function provisionBorderOperator(input: OperatorProvisioningInput) 
       },
     });
 
-    return { user, borderPost };
+    return { user, borderPost, activationCode: credential };
+  }, {
+    // Layerbase's free PostgreSQL databases may need several seconds to wake.
+    // Keep this override local to the one-time provisioning workflow.
+    maxWait: 15_000,
+    timeout: 30_000,
   });
 
   return {
     email: result.user.email,
     borderCode: result.borderPost.code,
     borderName: result.borderPost.name,
-    deviceCredential: credential,
+    deviceCredential: result.activationCode,
   };
 }

@@ -11,6 +11,7 @@ import {
 } from "@/modules/operations/schema";
 import { operatorVehicleSearchSchema } from "@/modules/operations/schema";
 import { canTransitionOperation } from "@/modules/operations/state-machine";
+import { verifyOcrReceipt } from "@/modules/ocr/receipt";
 
 const PAGE_SIZE = 20;
 function serviceError(message: string, code: string) { return Object.assign(new Error(message), { code }); }
@@ -96,7 +97,7 @@ export async function getOperation(id: string) {
       borderPost: true,
       operator: { select: { id: true, name: true, email: true } },
       device: { select: { id: true, label: true, serialNumber: true } },
-      assessment: { include: { lines: true, paymentAttempts: { include: { events: { orderBy: { receivedAt: "asc" } } } }, receipt: true } },
+      assessment: { include: { lines: true, paymentAttempts: { include: { events: { orderBy: { receivedAt: "asc" } } } }, receipts: { orderBy: { issuedAt: "desc" } } } },
       events: { include: { actor: { select: { id: true, name: true } } }, orderBy: { createdAt: "asc" } },
       ocrEvidence: { include: { verifiedBy: { select: { id: true, name: true } } }, orderBy: { createdAt: "asc" } },
     },
@@ -115,13 +116,29 @@ export async function createOperation(input: unknown, actorUserId: string, borde
     const vehicle = await tx.vehicle.findUnique({ where: { id: data.vehicleId }, include: { category: { include: { group: true } } } });
     if (!vehicle) throw serviceError("Choose a registered vehicle.", "VEHICLE_NOT_FOUND");
     if (!vehicle.category.active || !vehicle.category.group.active) throw serviceError("Inactive vehicle classifications cannot begin new operations.", "CATEGORY_INACTIVE");
+    const identificationMethod = data.identification?.method ?? "MANUAL";
+    const ocrReceipt = identificationMethod === "OCR"
+      ? verifyOcrReceipt(data.identification?.ocrReceipt ?? "", { actorUserId, deviceId })
+      : null;
     const reference = createOperationReference();
     const operation = await tx.borderOperation.create({ data: {
       reference, idempotencyKey: data.idempotencyKey, movementDirection: data.movementDirection,
+      identificationMethod,
       vehicleId: vehicle.id, borderPostId, operatorUserId: actorUserId, deviceId,
       events: { create: { actorUserId, eventType: "OPERATION_INITIATED", toStatus: "INITIATED", summary: "Started a border operation." } },
     } });
+    if (ocrReceipt) {
+      const confirmedPlate = data.identification?.confirmedPlate ?? vehicle.normalizedPlate;
+      await tx.vehicleOcrEvidence.create({ data: {
+        receiptId: ocrReceipt.id, operationId: operation.id, provider: ocrReceipt.provider, model: ocrReceipt.model,
+        recognizedPlate: ocrReceipt.recognizedPlate, confidence: ocrReceipt.confidence === undefined ? null : new Prisma.Decimal(ocrReceipt.confidence.toFixed(4)),
+        correctedPlate: confirmedPlate === ocrReceipt.recognizedPlate ? null : confirmedPlate,
+      } });
+    }
     await audit(tx, actorUserId, borderPostId, operation.id, "OPERATION_INITIATED", "Started a border operation.");
+    await audit(tx, actorUserId, borderPostId, operation.id, "VEHICLE_IDENTIFICATION_SOURCE_RECORDED", ocrReceipt
+      ? `Plate identification was operator-confirmed from ${ocrReceipt.provider} model ${ocrReceipt.model}; no source image was retained.`
+      : "Vehicle identification was entered and confirmed manually.");
     return serializeOperationDetail(await tx.borderOperation.findUniqueOrThrow({ where: { id: operation.id }, include: fullOperationInclude }));
   }, { isolationLevel: "Serializable" });
 }
@@ -129,7 +146,7 @@ export async function createOperation(input: unknown, actorUserId: string, borde
 const fullOperationInclude = {
   vehicle: { include: { category: { include: { group: true } } } }, borderPost: true,
   operator: { select: { id: true, name: true, email: true } }, device: { select: { id: true, label: true, serialNumber: true } },
-  assessment: { include: { lines: true, paymentAttempts: { include: { events: { orderBy: { receivedAt: "asc" as const } } } }, receipt: true } },
+  assessment: { include: { lines: true, paymentAttempts: { include: { events: { orderBy: { receivedAt: "asc" as const } } } }, receipts: { orderBy: { issuedAt: "desc" as const } } } },
   events: { include: { actor: { select: { id: true, name: true } } }, orderBy: { createdAt: "asc" as const } },
   ocrEvidence: { include: { verifiedBy: { select: { id: true, name: true } } }, orderBy: { createdAt: "asc" as const } },
 } satisfies Prisma.BorderOperationInclude;
@@ -153,6 +170,7 @@ export async function verifyOperationVehicle(id: string, input: unknown, actorUs
       vehicleSnapshot: { normalizedPlate: operation.vehicle.normalizedPlate, issuingCountry: operation.vehicle.issuingCountry, categoryId: operation.vehicle.categoryId, categoryCode: operation.vehicle.category.code, categoryName: operation.vehicle.category.name, groupCode: operation.vehicle.category.group.code, groupName: operation.vehicle.category.group.name, grossWeight: operation.vehicle.grossWeight?.toString() ?? null, axleCount: operation.vehicle.axleCount, seatingCapacity: operation.vehicle.seatingCapacity, vehicleUsage: operation.vehicle.vehicleUsage, trailerConfiguration: operation.vehicle.trailerConfiguration, verifiedAt: verifiedAt.toISOString() },
     } });
     await tx.operationEvent.create({ data: { operationId: id, actorUserId, eventType: "VEHICLE_MANUALLY_VERIFIED", fromStatus: operation.status, toStatus: "VEHICLE_VERIFIED", summary: "Operator confirmed the registry plate and country against the vehicle record." } });
+    await tx.vehicleOcrEvidence.updateMany({ where: { operationId: id, verifiedAt: null }, data: { verifiedByUserId: actorUserId, verifiedAt, correctedPlate: data.observedPlate } });
     await audit(tx, actorUserId, borderPostId, id, "VEHICLE_MANUALLY_VERIFIED", "Verified vehicle details against the registry.");
     return serializeOperationDetail(await tx.borderOperation.findUniqueOrThrow({ where: { id }, include: fullOperationInclude }));
   }, { isolationLevel: "Serializable" });
@@ -228,18 +246,22 @@ export async function sendOperationToReview(id: string, actorUserId: string, rea
   }, { isolationLevel: "Serializable" });
 }
 
-export async function listOperatorVehicles(input: unknown) {
+export async function listOperatorVehicles(input: unknown, _actorUserId: string, borderPostId: string) {
   const filters = operatorVehicleSearchSchema.parse(input);
   const where: Prisma.VehicleWhereInput = {
     ...(filters.issuingCountry ? { issuingCountry: filters.issuingCountry } : {}),
     ...(filters.search ? { normalizedPlate: { contains: filters.search.toUpperCase().replace(/[\s-]+/g, "") } } : {}),
   };
   const [items, total, categories] = await Promise.all([
-    prisma.vehicle.findMany({ where, orderBy: { normalizedPlate: "asc" }, skip: (filters.page - 1) * PAGE_SIZE, take: PAGE_SIZE, select: { id: true, normalizedPlate: true, issuingCountry: true, category: { select: { id: true, code: true, name: true, active: true, group: { select: { active: true, name: true } } } } } }),
+    prisma.vehicle.findMany({ where, orderBy: { normalizedPlate: "asc" }, skip: (filters.page - 1) * PAGE_SIZE, take: PAGE_SIZE, select: {
+      id: true, normalizedPlate: true, issuingCountry: true, grossWeight: true, axleCount: true, seatingCapacity: true, vehicleUsage: true, trailerConfiguration: true,
+      category: { select: { id: true, code: true, name: true, active: true, group: { select: { active: true, name: true } } } },
+      operations: { where: { borderPostId }, orderBy: { createdAt: "desc" }, take: 5, select: { reference: true, movementDirection: true, status: true, createdAt: true } },
+    } }),
     prisma.vehicle.count({ where }),
     prisma.vehicleCategory.findMany({ where: { active: true, group: { active: true } }, orderBy: [{ group: { name: "asc" } }, { name: "asc" }], select: { id: true, name: true, code: true, group: { select: { name: true } } } }),
   ]);
-  return { items, categories, total, page: filters.page, pageSize: PAGE_SIZE, pageCount: Math.max(1, Math.ceil(total / PAGE_SIZE)) };
+  return { items: items.map((item) => ({ ...item, grossWeight: item.grossWeight?.toString() ?? null, operations: item.operations.map((operation) => ({ ...operation, createdAt: operation.createdAt.toISOString() })) })), categories, total, page: filters.page, pageSize: PAGE_SIZE, pageCount: Math.max(1, Math.ceil(total / PAGE_SIZE)) };
 }
 
 export async function registerOperatorVehicle(input: unknown, actorUserId: string, borderPostId: string) {
@@ -307,7 +329,7 @@ function serializeOperationListItem(operation: Prisma.BorderOperationGetPayload<
     ?? attempts[0]?.status ?? "NO_ATTEMPTS";
   const totals = safeJsonRecord(operation.assessment?.currencyTotals ?? null);
   return {
-    id: operation.id, reference: operation.reference, movementDirection: operation.movementDirection, status: operation.status,
+    id: operation.id, reference: operation.reference, movementDirection: operation.movementDirection, identificationMethod: operation.identificationMethod, status: operation.status,
     createdAt: operation.createdAt.toISOString(), updatedAt: operation.updatedAt.toISOString(),
     vehicle: { id: operation.vehicle.id, normalizedPlate: operation.vehicle.normalizedPlate, issuingCountry: operation.vehicle.issuingCountry, category: { id: operation.vehicle.category.id, code: operation.vehicle.category.code, name: operation.vehicle.category.name, active: operation.vehicle.category.active, group: { id: operation.vehicle.category.group.id, code: operation.vehicle.category.group.code, name: operation.vehicle.category.group.name } } },
     borderPost: operation.borderPost, operator: operation.operator,
@@ -331,7 +353,7 @@ function serializeOperationDetail(operation: Prisma.BorderOperationGetPayload<{ 
     assessment: operation.assessment ? {
       ...serializeAssessment(operation.assessment),
       paymentAttempts: operation.assessment.paymentAttempts.map((attempt) => ({ ...attempt, amount: attempt.amount.toString(), createdAt: attempt.createdAt.toISOString(), updatedAt: attempt.updatedAt.toISOString(), verifiedAt: attempt.verifiedAt?.toISOString() ?? null, events: attempt.events.map((event) => ({ ...event, receivedAt: event.receivedAt.toISOString() })) })),
-      receipt: operation.assessment.receipt ? { ...operation.assessment.receipt, issuedAt: operation.assessment.receipt.issuedAt.toISOString() } : null,
+      receipt: operation.assessment.receipts[0] ? { ...operation.assessment.receipts[0], issuedAt: operation.assessment.receipts[0].issuedAt.toISOString() } : null,
     } : null,
     events: operation.events.map((event) => ({ ...event, createdAt: event.createdAt.toISOString() })),
     ocrEvidence: operation.ocrEvidence.map((evidence) => ({ ...evidence, confidence: evidence.confidence?.toString() ?? null, createdAt: evidence.createdAt.toISOString(), verifiedAt: evidence.verifiedAt?.toISOString() ?? null })),

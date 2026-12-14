@@ -22,6 +22,10 @@ export const operationSearchSchema = z.object({
 
 export const createOperationSchema = z.object({
   vehicleId: z.uuid(), movementDirection: z.enum(["ENTRY", "EXIT"]), idempotencyKey: safeKey,
+  identification: z.object({ method: z.enum(["OCR", "MANUAL"]), ocrReceipt: z.string().max(2000).optional(), confirmedPlate: plate.optional() }).optional(),
+}).superRefine((data, context) => {
+  if (data.identification?.method === "OCR" && !data.identification.ocrReceipt) context.addIssue({ code: "custom", path: ["identification", "ocrReceipt"], message: "Rescan the plate or use manual identification." });
+  if (data.identification?.method === "MANUAL" && data.identification.ocrReceipt) context.addIssue({ code: "custom", path: ["identification", "ocrReceipt"], message: "OCR evidence does not match the selected identification method." });
 });
 export const verifyVehicleSchema = z.object({ confirmed: z.literal(true), observedPlate: plate, observedCountry: country });
 export const assessOperationSchema = z.object({

@@ -1,12 +1,12 @@
 import type { ReactNode } from "react";
-import { requireCentralAdmin } from "@/modules/auth/access-control";
+import { requireReportsAccess } from "@/modules/auth/access-control";
 import AdminShell from "./admin-shell";
 
 export default async function CentralAdminLayout({ children }: Readonly<{ children: ReactNode }>) {
-  const { session } = await requireCentralAdmin();
+  const { session, role } = await requireReportsAccess();
 
   return (
-    <AdminShell user={{ name: session.user.name, email: session.user.email }}>
+    <AdminShell user={{ name: session.user.name, email: session.user.email }} role={role}>
       {children}
     </AdminShell>
   );

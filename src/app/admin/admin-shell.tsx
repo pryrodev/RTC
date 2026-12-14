@@ -61,9 +61,9 @@ const navigation: NavigationGroup[] = [
   {
     label: "Finance & review",
     items: [
-      { label: "Payments", href: "/admin/payments", icon: Banknote },
-      { label: "Receipts", href: "/admin/receipts", icon: ReceiptText },
-      { label: "Reports & reconciliation", href: "/admin/reports", icon: ClipboardList },
+      { label: "Payments", href: "/admin/payments", icon: Banknote, available: true },
+      { label: "Receipts", href: "/admin/receipts", icon: ReceiptText, available: true },
+      { label: "Reports & reconciliation", href: "/admin/reports", icon: ClipboardList, available: true },
       { label: "Audit history", href: "/admin/audit-logs", icon: ScrollText },
     ],
   },
@@ -72,6 +72,7 @@ const navigation: NavigationGroup[] = [
 type AdminShellProps = {
   children: ReactNode;
   user: { name: string; email: string };
+  role: "CENTRAL_ADMIN" | "FINANCE";
 };
 
 function isItemActive(pathname: string, href: string) {
@@ -97,11 +98,13 @@ function getInitials(name: string) {
 function SidebarContents({
   collapsed,
   pathname,
+  role,
   onNavigate,
   onToggleCollapse,
 }: {
   collapsed: boolean;
   pathname: string;
+  role: "CENTRAL_ADMIN" | "FINANCE";
   onNavigate: () => void;
   onToggleCollapse?: () => void;
 }) {
@@ -132,7 +135,7 @@ function SidebarContents({
       </div>
 
       <nav aria-label="Admin navigation" className="min-h-0 flex-1 overflow-y-auto px-3 py-5">
-        {navigation.map((group) => (
+        {(role === "FINANCE" ? navigation.filter((group) => group.label === "Finance & review").map((group) => ({ ...group, items: group.items.filter((item) => item.href === "/admin/reports") })) : navigation).map((group) => (
           <div className="mb-6 last:mb-0" key={group.label}>
             {!collapsed ? (
               <p className="mb-2 px-3 text-[10px] font-semibold uppercase tracking-[0.16em] text-white/70">
@@ -195,7 +198,7 @@ function SidebarContents({
   );
 }
 
-export default function AdminShell({ children, user }: AdminShellProps) {
+export default function AdminShell({ children, user, role }: AdminShellProps) {
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -222,7 +225,7 @@ export default function AdminShell({ children, user }: AdminShellProps) {
                 <X aria-hidden="true" className="size-4" />
               </button>
             </div>
-            <SidebarContents collapsed={false} pathname={pathname} onNavigate={() => setMobileOpen(false)} />
+            <SidebarContents collapsed={false} pathname={pathname} role={role} onNavigate={() => setMobileOpen(false)} />
           </aside>
         </div>
       ) : null}
@@ -231,7 +234,7 @@ export default function AdminShell({ children, user }: AdminShellProps) {
         <aside
           className={`sticky top-0 hidden h-dvh shrink-0 flex-col bg-[#078ece] text-white transition-[width] duration-200 ease-out lg:flex ${collapsed ? "w-[78px]" : "w-[272px]"}`}
         >
-          <SidebarContents collapsed={collapsed} pathname={pathname} onNavigate={() => undefined} onToggleCollapse={() => setCollapsed((value) => !value)} />
+          <SidebarContents collapsed={collapsed} pathname={pathname} role={role} onNavigate={() => undefined} onToggleCollapse={() => setCollapsed((value) => !value)} />
         </aside>
 
         <div className="flex min-w-0 flex-1 flex-col">

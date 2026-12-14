@@ -24,7 +24,8 @@ export default function DeviceActivationForm() {
       });
 
       if (!response.ok) {
-        setErrorMessage("That device code could not be verified. Ask your administrator for an active code.");
+        const payload = await response.json().catch(() => null) as { error?: string } | null;
+        setErrorMessage(payload?.error ?? "That device code could not be verified. Ask your administrator for an active code.");
         setIsSubmitting(false);
         return;
       }
@@ -41,7 +42,7 @@ export default function DeviceActivationForm() {
       <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#078ece]">Device activation</p>
       <h1 className="mt-2 text-2xl font-semibold tracking-tight text-slate-950">Activate this operator device</h1>
       <p className="mt-3 text-sm leading-6 text-slate-600">
-        Enter the private activation code issued for this operator and assigned border. This browser will remember the approved device securely.
+        Enter the six-digit numeric code issued for this operator device. Previously issued longer codes can still activate devices that have not been activated yet. A code can be used only once.
       </p>
       <form className="mt-6 space-y-4" onSubmit={activateDevice}>
         <label className="block text-sm font-medium text-slate-700" htmlFor="deviceCredential">
@@ -53,11 +54,14 @@ export default function DeviceActivationForm() {
           autoCorrect="off"
           className="h-12 w-full rounded-xl border border-slate-300 px-4 font-mono text-sm text-slate-900 outline-none focus:border-[#078ece] focus:ring-4 focus:ring-[#078ece]/15"
           id="deviceCredential"
+          inputMode="numeric"
           maxLength={43}
-          minLength={43}
+          minLength={6}
           name="deviceCredential"
+          pattern="(?:[0-9]{6}|[A-Za-z0-9_-]{43})"
           required
           spellCheck={false}
+          title="Enter the six-digit numeric activation code, or a previously issued longer code."
           type="password"
         />
         {errorMessage ? <p className="text-sm text-red-700" role="alert">{errorMessage}</p> : null}

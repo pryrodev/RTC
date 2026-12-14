@@ -40,7 +40,7 @@ export async function POST(request: Request) {
     return Response.json({ borderPost }, { status: 201 });
   } catch (error) {
     if (hasPrismaCode(error, "P2002")) {
-      return Response.json({ error: "A border post with that code already exists." }, { status: 409 });
+      return Response.json({ error: "A matching border code was created at the same time. Try creating the border post again." }, { status: 409 });
     }
     return Response.json({ error: "The border post could not be created." }, { status: 500 });
   }

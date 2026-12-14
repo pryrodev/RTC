@@ -16,7 +16,8 @@
     "db:deploy": "prisma migrate deploy",
     "db:seed": "tsx prisma/seed.ts",
     "auth:bootstrap-admin": "tsx scripts/bootstrap-admin.ts",
-    "auth:create-operator": "tsx scripts/create-operator.ts"
+    "auth:create-operator": "tsx scripts/create-operator.ts",
+    "payments:register-ipn": "tsx scripts/register-pesapal-ipn.ts"
   },
   "dependencies": {
     "@fontsource-variable/exo": "^5.3.1",
@@ -33,6 +34,7 @@
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-hook-form": "^7.71.2",
+    "sharp": "^0.35.6",
     "recharts": "^3.8.0",
     "zod": "^4.6.7"
   },

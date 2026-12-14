@@ -2,7 +2,7 @@ import "server-only";
 
 import { DeviceStatus } from "@/generated/postgresql/client";
 import { prisma } from "@/lib/prisma";
-import { createDeviceCredential } from "@/modules/auth/device-credentials";
+import { createDeviceActivationCode } from "@/modules/auth/device-credentials";
 import {
   createDeviceSchema,
   deviceSearchSchema,
@@ -92,9 +92,12 @@ export async function listDevices(input: DeviceSearch) {
 
 export async function createDevice(input: CreateDeviceInput, actorUserId: string) {
   const data = createDeviceSchema.parse(input);
-  const { credential, credentialHash } = createDeviceCredential();
 
-  const device = await prisma.$transaction(async (transaction) => {
+  const result = await prisma.$transaction(async (transaction) => {
+    let { credential, credentialHash } = createDeviceActivationCode();
+    while (await transaction.device.findUnique({ where: { credentialHash }, select: { id: true } })) {
+      ({ credential, credentialHash } = createDeviceActivationCode());
+    }
     const created = await transaction.device.create({
       data: {
         label: data.label,
@@ -117,12 +120,12 @@ export async function createDevice(input: CreateDeviceInput, actorUserId: string
       },
     });
 
-    return { ...created, borderPost: null };
+    return { device: { ...created, borderPost: null }, credential };
   });
 
   return {
-    device: { ...device, createdAt: device.createdAt.toISOString() },
-    activationCode: credential,
+    device: { ...result.device, createdAt: result.device.createdAt.toISOString() },
+    activationCode: result.credential,
   };
 }
 

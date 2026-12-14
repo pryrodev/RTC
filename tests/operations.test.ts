@@ -26,11 +26,11 @@ describe("operation transition controls", () => {
     expect(canTransitionOperation("ASSESSED", "AWAITING_PAYMENT")).toBe(true);
   });
 
-  it("never clears an operation without a provider verification workflow", () => {
+  it("allows verified-payment readiness only from awaiting payment and never clears", () => {
     const states = ["INITIATED", "VEHICLE_VERIFIED", "ASSESSED", "AWAITING_PAYMENT", "UNDER_REVIEW", "READY_FOR_CLEARANCE", "CLEARED", "CANCELLED"] as const;
     for (const from of states) {
       expect(canTransitionOperation(from, "CLEARED")).toBe(false);
-      expect(canTransitionOperation(from, "READY_FOR_CLEARANCE")).toBe(false);
+      expect(canTransitionOperation(from, "READY_FOR_CLEARANCE")).toBe(from === "AWAITING_PAYMENT");
     }
   });
 });

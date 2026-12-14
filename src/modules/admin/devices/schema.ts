@@ -13,6 +13,13 @@ export const createDeviceSchema = z.object({
   model: z.string().trim().max(100).optional(),
 });
 
+export const activateDeviceSchema = z.object({
+  deviceCredential: z.string().refine(
+    (value) => /^\d{6}$/.test(value) || /^[A-Za-z0-9_-]{43}$/.test(value),
+    "Enter the six-digit numeric activation code.",
+  ),
+});
+
 export const updateDeviceSchema = z.discriminatedUnion("action", [
   z.object({ id: z.uuid(), action: z.literal("approve") }),
   z.object({ id: z.uuid(), action: z.literal("revoke") }),

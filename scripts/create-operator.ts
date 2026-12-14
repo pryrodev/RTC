@@ -78,7 +78,7 @@ async function main() {
 
   console.info(`Operator account created for ${operator.email}.`);
   console.info(`Assigned border: ${operator.borderName} (${operator.borderCode}).`);
-  console.info("Device activation code (shown once; keep it private):");
+  console.info("Six-digit device activation code (shown once; keep it private):");
   console.info(operator.deviceCredential);
   console.info("The operator signs in at /login, then enters this code on the device activation screen.");
 }

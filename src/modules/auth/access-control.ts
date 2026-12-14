@@ -36,6 +36,13 @@ export async function requireCentralAdmin() {
   return context;
 }
 
+export async function requireReportsAccess() {
+  const context = await getActiveStaffProfile();
+  if (context.profile.role !== StaffRole.CENTRAL_ADMIN && context.profile.role !== StaffRole.FINANCE) notFound();
+  if (process.env.NODE_ENV === "production" && !context.profile.user.twoFactorEnabled) notFound();
+  return { ...context, role: context.profile.role as "CENTRAL_ADMIN" | "FINANCE" };
+}
+
 export async function requireBorderOperator() {
   const context = await getBorderOperatorLayoutContext();
   if (!context.device || !context.borderPost) notFound();
