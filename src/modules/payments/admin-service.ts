@@ -37,32 +37,6 @@ function buildWhere(filters: Filters): Prisma.PaymentAttemptWhereInput {
 
 export async function listAdminPayments(filters: Filters) {
   const where = buildWhere(filters);
-  const assessmentFrom = filters.from && /^\d{4}-\d{2}-\d{2}$/.test(filters.from) ? new Date(`${filters.from}T00:00:00.000Z`) : undefined;
-  const assessmentTo = filters.to && /^\d{4}-\d{2}-\d{2}$/.test(filters.to) ? new Date(`${filters.to}T00:00:00.000Z`) : undefined;
-  if (assessmentTo) assessmentTo.setUTCDate(assessmentTo.getUTCDate() + 1);
-  const assessmentFilters: Prisma.TaxAssessmentWhereInput = {
-    decision: "APPLICABLE",
-    paymentAttempts: {
-      none: { status: "VERIFIED_PAID" },
-      ...((filters.status && statuses.includes(filters.status as (typeof statuses)[number])) || filters.verification || filters.reconciliation || filters.provider || filters.method || filters.currency ? { some: {
-        ...(filters.status && statuses.includes(filters.status as (typeof statuses)[number]) ? { status: filters.status as (typeof statuses)[number] } : {}),
-        ...(filters.verification && ["UNVERIFIED", "PENDING", "VERIFIED", "MISMATCH", "ERROR"].includes(filters.verification) ? { verificationStatus: filters.verification as never } : {}),
-        ...(filters.reconciliation && ["NOT_RECONCILED", "MATCHED", "DISCREPANCY", "REVIEW_REQUIRED"].includes(filters.reconciliation) ? { reconciliationStatus: filters.reconciliation as never } : {}),
-        ...(filters.provider ? { provider: filters.provider.slice(0,60) } : {}), ...(filters.method ? { channel: filters.method.slice(0,40) } : {}),
-        ...(filters.currency ? { currency: filters.currency.slice(0,3).toUpperCase() } : {}),
-      } } : {}),
-    },
-    operation: { is: {
-      status: "AWAITING_PAYMENT",
-      ...(assessmentFrom || assessmentTo ? { createdAt: { ...(assessmentFrom ? { gte: assessmentFrom } : {}), ...(assessmentTo ? { lt: assessmentTo } : {}) } } : {}),
-      ...(filters.q?.trim() ? { OR: [
-        { reference: { contains: filters.q.trim().slice(0, 100) } },
-        { vehicle: { is: { normalizedPlate: { contains: filters.q.trim().toUpperCase().slice(0, 100) } } } },
-        { borderPost: { is: { name: { contains: filters.q.trim().slice(0, 100) } } } },
-        { operator: { is: { name: { contains: filters.q.trim().slice(0, 100) } } } },
-      ] } : {}),
-    } },
-  };
   const page = Math.min(100_000, Math.max(1, Number.parseInt(filters.page ?? "1", 10) || 1));
   const requestedPageSize = Number.parseInt(filters.pageSize ?? String(DEFAULT_PAGE_SIZE), 10);
   const pageSize = [20, 50, 100].includes(requestedPageSize) ? requestedPageSize : DEFAULT_PAGE_SIZE;
@@ -73,16 +47,12 @@ export async function listAdminPayments(filters: Filters) {
     : field === "border" ? { assessment: { operation: { borderPost: { name: direction } } } }
     : field === "operator" ? { assessment: { operation: { operator: { name: direction } } } }
     : { [field === "channel" ? "channel" : field]: direction } as Prisma.PaymentAttemptOrderByWithRelationInput;
-  const [rows, total, successful, pending, failed, discrepancies, revenue, refunds, outstanding, providers, currencies, methods] = await Promise.all([
+  const [rows, total, successful, discrepancies, revenue, providers, currencies, methods] = await Promise.all([
     prisma.paymentAttempt.findMany({ where, orderBy, skip: (page - 1) * pageSize, take: pageSize, include: { assessment: { include: { operation: { include: { vehicle: { select: { normalizedPlate: true } }, borderPost: { select: { name: true } }, operator: { select: { name: true } } } } } } } }),
     prisma.paymentAttempt.count({ where }),
     prisma.paymentAttempt.count({ where: { AND: [where, { status: "VERIFIED_PAID", verificationStatus: "VERIFIED", confirmedAmount: { not: null } }] } }),
-    prisma.paymentAttempt.count({ where: { AND: [where, { status: { in: ["CREATED", "PENDING", "PROCESSING"] } }] } }),
-    prisma.paymentAttempt.count({ where: { AND: [where, { status: { in: ["FAILED", "EXPIRED", "CANCELLED"] } }] } }),
     prisma.paymentAttempt.count({ where: { AND: [where, { OR: [{ verificationStatus: "MISMATCH" }, { reconciliationStatus: { in: ["DISCREPANCY", "REVIEW_REQUIRED"] } }] }] } }),
     prisma.paymentAttempt.groupBy({ by: ["currency"], where: { AND: [where, { status: "VERIFIED_PAID", verificationStatus: "VERIFIED", confirmedAmount: { not: null } }] }, _sum: { confirmedAmount: true } }),
-    prisma.paymentRefund.groupBy({ by: ["currency"], where: { confirmedAt: { not: null }, paymentAttempt: { is: { AND: [where] } } }, _sum: { amount: true } }),
-    prisma.taxAssessment.count({ where: assessmentFilters }),
     prisma.paymentAttempt.findMany({ distinct: ["provider"], select: { provider: true }, orderBy: { provider: "asc" } }),
     prisma.paymentAttempt.findMany({ distinct: ["currency"], select: { currency: true }, orderBy: { currency: "asc" } }),
     prisma.paymentAttempt.findMany({ where: { channel: { not: null } }, distinct: ["channel"], select: { channel: true }, orderBy: { channel: "asc" } }),
@@ -90,7 +60,7 @@ export async function listAdminPayments(filters: Filters) {
   return {
     rows: rows.map((row) => ({ ...row, amount: row.amount.toString(), confirmedAmount: row.confirmedAmount?.toString() ?? null, createdAt: row.createdAt.toISOString(), verifiedAt: row.verifiedAt?.toISOString() ?? null })),
     total, page, pageSize, pageCount: Math.max(1, Math.ceil(total / pageSize)),
-    summary: { attempts: total, successful, pending, failed, discrepancies, revenue: revenue.map((row) => ({ currency: row.currency, amount: row._sum.confirmedAmount?.toString() ?? "0" })), refunds: refunds.map((row) => ({ currency: row.currency, amount: row._sum.amount?.toString() ?? "0" })), outstanding },
+    summary: { successful, discrepancies, revenue: revenue.map((row) => ({ currency: row.currency, amount: row._sum.confirmedAmount?.toString() ?? "0" })) },
     filters, options: { providers: providers.map((row) => row.provider), currencies: currencies.map((row) => row.currency), methods: methods.flatMap((row) => row.channel ? [row.channel] : []) },
   };
 }
