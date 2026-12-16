@@ -6,7 +6,7 @@ const transitions: Record<OperationStatus, readonly OperationStatus[]> = {
   ASSESSED: ["AWAITING_PAYMENT", "UNDER_REVIEW", "CANCELLED"],
   // A verified payment integration must add the clearance transition with its own guarded service.
   AWAITING_PAYMENT: ["READY_FOR_CLEARANCE", "UNDER_REVIEW"],
-  UNDER_REVIEW: ["CANCELLED"],
+  UNDER_REVIEW: ["ASSESSED", "CANCELLED"],
   // Clearance states are intentionally unreachable until provider verification is implemented.
   READY_FOR_CLEARANCE: ["UNDER_REVIEW"],
   CLEARED: [],

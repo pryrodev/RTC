@@ -1,5 +1,9 @@
 import "server-only";
 
+import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { existsSync } from "node:fs";
+import path from "node:path";
+import { createInterface } from "node:readline";
 import { getServerEnv } from "@/lib/env";
 import type { OcrPlateCandidate, OcrPlateResult } from "@/modules/ocr/schema";
 
@@ -10,6 +14,144 @@ export type OcrProvider = {
 };
 
 type Detection = { text_prediction?: { text?: unknown; confidence?: unknown }; bounding_box?: { points?: Array<{ x?: unknown; y?: unknown }> } };
+
+type FastAlprCandidate = { plate: unknown; confidence?: unknown; boundingBox?: { x?: unknown; y?: unknown; width?: unknown; height?: unknown } };
+type FastAlprMessage = { type: "ready" } | { type: "startup_error"; message?: unknown } | { type: "result"; id: string; candidates?: unknown } | { type: "error"; id?: string; message?: unknown };
+
+class LocalOcrError extends Error {
+  code = "OCR_LOCAL_UNAVAILABLE";
+}
+
+type FastAlprWorker = {
+  process: ChildProcessWithoutNullStreams;
+  ready: Promise<void>;
+  pending: Map<string, { resolve: (candidates: OcrPlateCandidate[]) => void; reject: (error: Error) => void }>;
+  nextId: number;
+};
+
+const fastAlprGlobal = globalThis as typeof globalThis & { __rtcFastAlprWorker?: FastAlprWorker };
+
+function normalizeFastAlprCandidates(value: unknown): OcrPlateCandidate[] {
+  if (!Array.isArray(value)) throw new LocalOcrError("Local OCR returned an invalid response.");
+  const candidates: OcrPlateCandidate[] = [];
+  for (const entry of value.slice(0, 8) as FastAlprCandidate[]) {
+    if (typeof entry.plate !== "string" || !entry.boundingBox) continue;
+    const plate = entry.plate.toUpperCase().replace(/[^A-Z0-9]/g, "");
+    if (plate.length < 4 || plate.length > 12 || !/[A-Z]/.test(plate) || !/\d/.test(plate)) continue;
+    const { x, y, width, height } = entry.boundingBox;
+    if ([x, y, width, height].some((coordinate) => typeof coordinate !== "number" || !Number.isFinite(coordinate))) continue;
+    const confidence = typeof entry.confidence === "number" && Number.isFinite(entry.confidence) && entry.confidence >= 0 && entry.confidence <= 1
+      ? entry.confidence
+      : undefined;
+    candidates.push({
+      plate,
+      ...(confidence !== undefined ? { confidence } : {}),
+      boundingBox: {
+        x: Math.min(1, Math.max(0, x as number)),
+        y: Math.min(1, Math.max(0, y as number)),
+        width: Math.min(1, Math.max(0, width as number)),
+        height: Math.min(1, Math.max(0, height as number)),
+      },
+    });
+  }
+  return candidates;
+}
+
+function rejectWorker(worker: FastAlprWorker, error: Error) {
+  for (const request of worker.pending.values()) request.reject(error);
+  worker.pending.clear();
+  if (fastAlprGlobal.__rtcFastAlprWorker === worker) delete fastAlprGlobal.__rtcFastAlprWorker;
+}
+
+function startFastAlprWorker(): FastAlprWorker {
+  const cwd = process.cwd();
+  const scriptPath = path.join(cwd, "ocr-worker", "worker.py");
+  const localPython = path.join(cwd, "ocr-worker", ".venv", process.platform === "win32" ? "Scripts" : "bin", process.platform === "win32" ? "python.exe" : "python");
+  const modelHome = path.join(cwd, "ocr-worker", ".model-home");
+  const configuredPython = getServerEnv().FASTALPR_PYTHON;
+  const pythonCommand = configuredPython ?? (existsSync(localPython) ? localPython : "python");
+  const child = spawn(pythonCommand, ["-u", scriptPath], {
+    cwd,
+    env: {
+      ...process.env,
+      HOME: modelHome,
+      USERPROFILE: modelHome,
+      FASTALPR_DETECTOR_MODEL: getServerEnv().FASTALPR_DETECTOR_MODEL,
+      FASTALPR_OCR_MODEL: getServerEnv().FASTALPR_OCR_MODEL,
+    },
+    stdio: ["pipe", "pipe", "pipe"],
+    windowsHide: true,
+  });
+
+  let resolveReady!: () => void;
+  let rejectReady!: (error: Error) => void;
+  const ready = new Promise<void>((resolve, reject) => { resolveReady = resolve; rejectReady = reject; });
+  const worker: FastAlprWorker = { process: child, ready, pending: new Map(), nextId: 0 };
+  const lines = createInterface({ input: child.stdout });
+  let isReady = false;
+
+  lines.on("line", (line) => {
+    let message: FastAlprMessage;
+    try { message = JSON.parse(line) as FastAlprMessage; } catch {
+      rejectWorker(worker, new LocalOcrError("Local OCR returned an invalid response."));
+      return;
+    }
+    if (message.type === "ready") {
+      isReady = true;
+      resolveReady();
+      return;
+    }
+    if (message.type === "startup_error") {
+      const error = new LocalOcrError(typeof message.message === "string" ? message.message : "Local OCR could not start.");
+      rejectReady(error);
+      rejectWorker(worker, error);
+      child.kill();
+      return;
+    }
+    if (!message.id) return;
+    const request = worker.pending.get(message.id);
+    if (!request) return;
+    worker.pending.delete(message.id);
+    if (message.type === "result") {
+      try { request.resolve(normalizeFastAlprCandidates(message.candidates)); } catch (error) { request.reject(error instanceof Error ? error : new LocalOcrError()); }
+    } else {
+      request.reject(new LocalOcrError(typeof message.message === "string" ? message.message : "Local OCR could not process this image."));
+    }
+  });
+
+  child.stderr.on("data", () => undefined);
+  child.on("error", () => {
+    const error = new LocalOcrError("Local OCR could not start. Install the RTC OCR worker dependencies.");
+    if (!isReady) rejectReady(error);
+    rejectWorker(worker, error);
+  });
+  child.on("close", (code) => {
+    const error = new LocalOcrError(code === 0 ? "Local OCR worker stopped." : "Local OCR worker stopped unexpectedly.");
+    if (!isReady) rejectReady(error);
+    rejectWorker(worker, error);
+  });
+
+  fastAlprGlobal.__rtcFastAlprWorker = worker;
+  return worker;
+}
+
+async function runFastAlpr(bytes: Buffer): Promise<OcrPlateCandidate[]> {
+  const worker = fastAlprGlobal.__rtcFastAlprWorker ?? startFastAlprWorker();
+  let startupTimer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      worker.ready,
+      new Promise<never>((_, reject) => { startupTimer = setTimeout(() => reject(new LocalOcrError("Local OCR is still starting. Try again shortly.")), 120_000); }),
+    ]);
+  } finally {
+    if (startupTimer) clearTimeout(startupTimer);
+  }
+  const id = String(++worker.nextId);
+  const result = new Promise<OcrPlateCandidate[]>((resolve, reject) => worker.pending.set(id, { resolve, reject }));
+  const payload = JSON.stringify({ id, imageBase64: bytes.toString("base64") });
+  if (!worker.process.stdin.write(`${payload}\n`)) await new Promise<void>((resolve) => worker.process.stdin.once("drain", resolve));
+  return result;
+}
 
 function getDetectionGeometry(detection: Detection) {
   const points = detection.bounding_box?.points ?? [];
@@ -117,6 +259,16 @@ async function runNvidiaOcr(bytes: Buffer, mimeType: string) {
 
 export const ocrProvider: OcrProvider = {
   async recognizePlate({ bytes, mimeType }) {
+    const env = getServerEnv();
+    if (env.OCR_PROVIDER === "mock") return { provider: "mock", model: "no-candidate-fixture", candidates: [] };
+    if (env.OCR_PROVIDER === "fastalpr") {
+      const candidates = await runFastAlpr(bytes);
+      return {
+        provider: "fastalpr-local",
+        model: `${env.FASTALPR_DETECTOR_MODEL}+${env.FASTALPR_OCR_MODEL}`,
+        candidates,
+      };
+    }
     const result = await runNvidiaOcr(bytes, mimeType);
     return { provider: "nvidia-nim", model: result.model, candidates: result.candidates };
   },

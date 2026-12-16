@@ -6,7 +6,7 @@ import { consumeOcrRateLimit } from "@/modules/ocr/rate-limit";
 import { createOcrReceipt } from "@/modules/ocr/receipt";
 
 export const runtime = "nodejs";
-export const maxDuration = 35;
+export const maxDuration = 120;
 
 export async function POST(request: Request) {
   const access = await getBorderOperatorApiAccess();
@@ -33,7 +33,7 @@ export async function POST(request: Request) {
     const code = typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
     const message = error instanceof Error ? error.message : "OCR could not process this image.";
     const status = code === "INVALID_IMAGE_TYPE" || code === "INVALID_IMAGE_SIZE" || code === "INVALID_IMAGE_CONTENT" || code === "INVALID_IMAGE_DIMENSIONS" ? 422
-      : code === "OCR_UNAVAILABLE" || code === "OCR_PRIVACY_CONFIGURATION" || code === "OCR_TIMEOUT" || code === "OCR_BUSY" || code === "OCR_PROVIDER_ERROR" || code === "OCR_SIGNING_UNAVAILABLE" ? 503 : 500;
+      : code === "OCR_UNAVAILABLE" || code === "OCR_LOCAL_UNAVAILABLE" || code === "OCR_PRIVACY_CONFIGURATION" || code === "OCR_TIMEOUT" || code === "OCR_BUSY" || code === "OCR_PROVIDER_ERROR" || code === "OCR_SIGNING_UNAVAILABLE" ? 503 : 500;
     return Response.json({ error: message, code: typeof code === "string" ? code : "OCR_ERROR" }, { status, headers: { "Cache-Control": "private, no-store" } });
   }
 }

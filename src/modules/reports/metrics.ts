@@ -27,17 +27,33 @@ export function canAccessReport(role: string, section: string) {
 export function calculateCollections(
   attempts: Array<{ id: string; status: string; verificationStatus: string; confirmedAmount: Prisma.Decimal | null; confirmedCurrency: string | null; currency: string }>,
   refunds: Array<{ paymentAttemptId: string; amount: Prisma.Decimal; currency: string }>,
+  reversalEvents?: Array<{ paymentAttemptId: string; amount: Prisma.Decimal | null; currency: string | null; fallbackAmount?: Prisma.Decimal | null; fallbackCurrency?: string | null }>,
 ) {
   const totals = new Map<string, { gross: Prisma.Decimal; refunds: Prisma.Decimal; reversals: Prisma.Decimal }>();
-  const reversedPaymentIds = new Set(attempts.filter((attempt) => attempt.status === "REVERSED").map((attempt) => attempt.id));
+  const paymentReversals: NonNullable<typeof reversalEvents> = reversalEvents ?? attempts.filter((attempt) => attempt.status === "REVERSED").map((attempt) => ({
+    paymentAttemptId: attempt.id,
+    amount: attempt.confirmedAmount,
+    currency: attempt.confirmedCurrency ?? attempt.currency,
+  }));
+  const reversedPaymentIds = new Set([...attempts.filter((attempt) => attempt.status === "REVERSED").map((attempt) => attempt.id), ...paymentReversals.map((event) => event.paymentAttemptId)]);
   const get = (currency: string) => totals.get(currency) ?? { gross: new Prisma.Decimal(0), refunds: new Prisma.Decimal(0), reversals: new Prisma.Decimal(0) };
   for (const attempt of attempts) {
     if (attempt.verificationStatus !== "VERIFIED" || !attempt.confirmedAmount || !["VERIFIED_PAID", "REVERSED", "REFUNDED", "PARTIALLY_REFUNDED"].includes(attempt.status)) continue;
     const currency = (attempt.confirmedCurrency ?? attempt.currency).toUpperCase();
     const row = get(currency);
     row.gross = row.gross.plus(attempt.confirmedAmount);
-    if (attempt.status === "REVERSED") row.reversals = row.reversals.plus(attempt.confirmedAmount);
     totals.set(currency, row);
+  }
+  const recordedReversals = new Set<string>();
+  for (const event of paymentReversals) {
+    if (recordedReversals.has(event.paymentAttemptId)) continue;
+    recordedReversals.add(event.paymentAttemptId);
+    const amount = event.amount ?? event.fallbackAmount;
+    const currency = event.currency ?? event.fallbackCurrency;
+    if (!amount || !currency) continue;
+    const row = get(currency.toUpperCase());
+    row.reversals = row.reversals.plus(amount);
+    totals.set(currency.toUpperCase(), row);
   }
   for (const refund of refunds) {
     if (reversedPaymentIds.has(refund.paymentAttemptId)) continue;

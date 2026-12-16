@@ -36,10 +36,10 @@ describe("tax rule approval", () => {
     expect(mocks.update).toHaveBeenCalledWith(expect.objectContaining({ where: { id: draft.id }, data: expect.objectContaining({ status: "APPROVED", approvedById: "approver" }) }));
   });
 
-  it("rejects a self approval by rule-family creator", async () => {
-    mocks.findUnique.mockResolvedValue({ ...draft, createdById: "other", identity: { ...draft.identity, createdById: "approver" } });
-    await expect(approveTaxRule(draft.id, "approver", "Reviewed source.", true)).rejects.toMatchObject({ code: "SELF_APPROVAL" });
-    expect(mocks.update).not.toHaveBeenCalled();
+  it("allows a Central Admin to approve a draft they created for the MVP", async () => {
+    mocks.findUnique.mockResolvedValue({ ...draft, createdById: "approver", identity: { ...draft.identity, createdById: "approver" } });
+    await expect(approveTaxRule(draft.id, "approver", "Reviewed source.", true)).resolves.toMatchObject({ status: "APPROVED" });
+    expect(mocks.update).toHaveBeenCalledWith(expect.objectContaining({ where: { id: draft.id }, data: expect.objectContaining({ status: "APPROVED", approvedById: "approver" }) }));
   });
 
   it("blocks overlapping rules for the same tax type and eligibility period", async () => {

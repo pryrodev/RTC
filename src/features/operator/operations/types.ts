@@ -1,0 +1,24 @@
+import type { OperatorVehicle } from "../vehicles/types";
+export type { OperatorVehicle } from "../vehicles/types";
+
+export type OperatorOperation = {
+  id: string;
+  reference: string;
+  movementDirection: "ENTRY" | "EXIT";
+  status: string;
+  vehicle: OperatorVehicle;
+  assessment?: {
+    id: string;
+    decision: string;
+    currencyTotals: Record<string, unknown>;
+    lines?: Array<{ taxTypeCode: string; amount: string; currency: string; ruleSnapshot?: Record<string, unknown> }>;
+  } | null;
+  reviewReason?: string | null;
+};
+
+export type CreateOperatorOperationInput = {
+  vehicleId: string;
+  movementDirection: "ENTRY" | "EXIT";
+  idempotencyKey: string;
+  identification: { method: "OCR" | "MANUAL"; ocrReceipt?: string; confirmedPlate?: string };
+};

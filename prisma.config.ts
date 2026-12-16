@@ -1,6 +1,11 @@
-import "dotenv/config";
+import dotenv from "dotenv";
 import { createDatabaseUrl } from "./src/lib/database-url";
 import { defineConfig } from "prisma/config";
+
+const environment = process.env.NODE_ENV ?? "development";
+for (const path of [`.env.${environment}.local`, ".env.local", `.env.${environment}`, ".env"]) {
+  dotenv.config({ path });
+}
 
 const configuredProvider = process.env.DB_PROVIDER ?? "postgresql";
 if (configuredProvider !== "postgresql" && configuredProvider !== "mysql") {

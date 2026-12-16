@@ -126,6 +126,16 @@ export async function updateVehicleCategory(input: UpdateVehicleCategoryInput, a
     const hasStatusChange = data.active !== undefined && data.active !== previous.active;
     if (!groupChanged && !hasNameChange && !hasDescriptionChange && !hasStatusChange) return { unchanged: true };
 
+    if (previous.active && !nextActive) {
+      const assignedVehicles = await transaction.vehicle.count({ where: { categoryId: previous.id } });
+      if (assignedVehicles > 0) {
+        throw serviceError(
+          `This category is assigned to ${assignedVehicles} vehicle${assignedVehicles === 1 ? "" : "s"}. Reclassify those vehicles first.`,
+          "CATEGORY_IN_USE",
+        );
+      }
+    }
+
     const group = await transaction.vehicleGroup.findUnique({
       where: { id: nextGroupId },
       select: { id: true, active: true },
@@ -160,7 +170,7 @@ export async function updateVehicleCategory(input: UpdateVehicleCategoryInput, a
       },
     });
     return serializeCategory(category);
-  });
+  }, { isolationLevel: "Serializable" });
 }
 
 function serializeCategory<T extends { createdAt: Date; updatedAt: Date }>(category: T) {

@@ -16,8 +16,8 @@ export default function LoginPage() {
         >
           <defs>
             <linearGradient id="greenMain" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0" stopColor="#078ece" />
-              <stop offset="1" stopColor="#056b9c" />
+              <stop offset="0" stopColor="var(--primary)" />
+              <stop offset="1" stopColor="var(--foreground)" />
             </linearGradient>
           </defs>
           <path d="M0 0 H36 C58 22 57 80 50 100 H0 Z" fill="url(#greenMain)" />
@@ -30,19 +30,19 @@ export default function LoginPage() {
         />
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute -bottom-36 -left-36 -z-[6] hidden size-80 rounded-full bg-[#056b9c]/60 lg:block"
+          className="pointer-events-none absolute -bottom-36 -left-36 -z-[6] hidden size-80 rounded-full bg-[var(--foreground)]/60 lg:block"
         />
 
         {/* Desktop: green swoosh top-right */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute -right-24 -top-24 -z-[5] hidden size-64 rounded-full bg-gradient-to-br from-[#2da7d5] to-[#056b9c] lg:block"
+          className="pointer-events-none absolute -right-24 -top-24 -z-[5] hidden size-64 rounded-full bg-gradient-to-br from-[var(--primary)] to-[var(--foreground)] lg:block"
         />
 
         {/* ---------- DESKTOP left content ---------- */}
         <aside className="hidden flex-col items-center justify-between px-10 py-8 text-center text-white lg:flex lg:min-h-0">
           <div className="flex flex-col items-center">
-            <div className="flex size-[52px] items-center justify-center rounded-full bg-white text-xl font-bold text-[#078ece] shadow-sm">
+            <div className="flex size-[52px] items-center justify-center rounded-full bg-white text-xl font-bold text-foreground shadow-sm">
               R
             </div>
             <p className="mt-2 text-sm font-semibold tracking-wide">RTC</p>
@@ -69,13 +69,13 @@ export default function LoginPage() {
         </aside>
 
         {/* ---------- MOBILE header (logo on green curve) ---------- */}
-        <div className="relative flex h-[230px] flex-col items-center justify-center overflow-hidden rounded-bl-[75%_62%] rounded-br-[12%_14%] bg-gradient-to-b from-[#078ece] to-[#056b9c] text-white sm:h-[250px] lg:hidden">
+        <div className="relative flex h-[230px] flex-col items-center justify-center overflow-hidden rounded-bl-[75%_62%] rounded-br-[12%_14%] bg-gradient-to-b from-primary to-[var(--foreground)] text-white sm:h-[250px] lg:hidden">
           <div
             aria-hidden="true"
             className="pointer-events-none absolute -right-24 -top-24 size-60 rounded-full bg-[#044e75]/40"
           />
           <div className="relative flex flex-col items-center">
-            <div className="flex size-[52px] items-center justify-center rounded-full bg-white text-xl font-bold text-[#078ece] shadow-sm">
+            <div className="flex size-[52px] items-center justify-center rounded-full bg-white text-xl font-bold text-foreground shadow-sm">
               R
             </div>
             <p className="mt-2 text-sm font-semibold tracking-wide">RTC</p>
@@ -85,7 +85,7 @@ export default function LoginPage() {
         {/* Mobile: green swoosh bottom-left */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute -bottom-14 -left-14 -z-[5] size-36 rounded-full bg-gradient-to-tr from-[#056b9c] to-[#2da7d5] lg:hidden"
+          className="pointer-events-none absolute -bottom-14 -left-14 -z-[5] size-36 rounded-full bg-gradient-to-tr from-[var(--foreground)] to-[var(--primary)] lg:hidden"
         />
 
         {/* ---------- FORM (both) ---------- */}
@@ -98,7 +98,7 @@ export default function LoginPage() {
             <header className="mb-7 text-center">
               <p
                 id="login-heading"
-                className="text-[1.9rem] font-bold leading-none tracking-tight text-[#078ece] lg:text-[2.6rem]"
+                className="text-[1.9rem] font-bold leading-none tracking-tight text-foreground lg:text-[2.6rem]"
               >
                 welcome
               </p>

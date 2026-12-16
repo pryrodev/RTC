@@ -62,7 +62,7 @@ export default function LoginForm() {
         <label htmlFor="email" className="sr-only">Work email</label>
         <input
           autoComplete="username"
-          className="h-11 w-full rounded-full border border-transparent bg-[#c8e6f2] px-6 text-center text-xs text-slate-800 outline-none transition placeholder:text-[#47788f] focus:border-[#078ece]/50 focus:bg-white focus:ring-4 focus:ring-[#078ece]/15 lg:h-[46px]"
+          className="h-11 w-full rounded-full border border-transparent bg-[#c8e6f2] px-6 text-center text-xs text-slate-800 outline-none transition placeholder:text-muted-foreground focus:border-ring/50 focus:bg-white focus:ring-4 focus:ring-ring/15 lg:h-[46px]"
           id="email"
           name="email"
           placeholder="Email..........."
@@ -86,7 +86,7 @@ export default function LoginForm() {
       ) : null}
 
       <button
-        className="mx-auto flex h-9 min-w-[130px] items-center justify-center rounded-full bg-[#078ece] px-8 text-[10px] font-semibold uppercase tracking-wide text-white shadow-[0_6px_14px_-6px_rgba(7,142,206,0.9)] transition hover:bg-[#067fb9] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#078ece] disabled:cursor-not-allowed disabled:opacity-90"
+        className="mx-auto flex h-9 min-w-[130px] items-center justify-center rounded-full bg-primary px-8 text-[10px] font-semibold uppercase tracking-wide text-primary-foreground shadow-[0_6px_14px_-6px_rgba(102,186,227,0.9)] transition hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-90"
         disabled={isSubmitting}
         type="submit"
       >

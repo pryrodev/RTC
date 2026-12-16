@@ -7,8 +7,8 @@ export function SummaryCard({ icon: Icon, label, value, tone }: {
   value: number;
   tone: "blue" | "green" | "slate";
 }) {
-  const styles = { blue: "bg-sky-50 text-[#078ece]", green: "bg-emerald-50 text-emerald-700", slate: "bg-slate-100 text-slate-600" };
-  return <article className="flex items-center gap-3 rounded-2xl border border-slate-200/80 bg-white px-4 py-3.5 shadow-[0_4px_18px_-14px_rgba(15,23,42,0.3)]"><span className={`flex size-9 shrink-0 items-center justify-center rounded-xl ${styles[tone]}`}><Icon aria-hidden="true" className="size-4" /></span><div><p className="text-[11px] text-slate-500">{label}</p><p className="mt-0.5 text-lg font-semibold leading-5 text-slate-900">{value}</p></div></article>;
+  const styles = { blue: "bg-sky-50 text-foreground", green: "bg-emerald-50 text-emerald-700", slate: "bg-slate-100 text-slate-600" };
+  return <article className="flex items-center gap-3 rounded-2xl border border-slate-200/80 bg-white px-4 py-3.5 shadow-[0_4px_18px_-14px_rgba(15,23,42,0.3)]"><span className={`flex size-9 shrink-0 items-center justify-center rounded-xl ${styles[tone]}`}><Icon aria-hidden="true" className="size-5" /></span><div><p className="text-[11px] text-slate-500">{label}</p><p className="mt-0.5 text-lg font-semibold leading-5 text-slate-900">{value}</p></div></article>;
 }
 
 export function Notice({ message, onDismiss, tone }: { message: string; onDismiss: () => void; tone: "error" | "success" }) {
@@ -22,10 +22,10 @@ export function Dialog({ title, description, children, onClose }: {
   children: ReactNode;
   onClose: () => void;
 }) {
-  return <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/45 p-4 backdrop-blur-[2px]" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><section aria-labelledby="catalog-dialog-title" aria-modal="true" className="my-auto max-h-[92dvh] w-full max-w-4xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl sm:p-6" role="dialog"><div className="flex items-start justify-between gap-4"><div><p className="text-[10px] font-semibold uppercase tracking-[0.15em] text-[#078ece]">Vehicle classification</p><h3 className="mt-1 text-lg font-semibold text-slate-900" id="catalog-dialog-title">{title}</h3><p className="mt-1 text-xs leading-5 text-slate-500">{description}</p></div><button aria-label="Close dialog" className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700" onClick={onClose} type="button"><X aria-hidden="true" className="size-4" /></button></div>{children}</section></div>;
+  return <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/45 p-4 backdrop-blur-[2px]" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><section aria-labelledby="catalog-dialog-title" aria-modal="true" className="my-auto max-h-[92dvh] w-full max-w-4xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl sm:p-6" role="dialog"><div className="flex items-start justify-between gap-4"><div><p className="text-[10px] font-semibold uppercase tracking-[0.15em] text-foreground">Vehicle classification</p><h3 className="mt-1 text-lg font-semibold text-slate-900" id="catalog-dialog-title">{title}</h3><p className="mt-1 text-xs leading-5 text-slate-500">{description}</p></div><button aria-label="Close dialog" className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700" onClick={onClose} type="button"><X aria-hidden="true" className="size-4" /></button></div>{children}</section></div>;
 }
 
-export const inputClass = "h-10 w-full rounded-xl border border-slate-200 px-3 text-sm outline-none focus:border-[#078ece]/60 focus:ring-4 focus:ring-[#078ece]/10";
+export const inputClass = "h-10 w-full rounded-xl border border-slate-200 px-3 text-sm outline-none focus:border-ring/60 focus:ring-4 focus:ring-ring/10";
 
 export function Field({ label, children, helper, optional = false }: { label: string; children: ReactNode; helper?: string; optional?: boolean }) {
   return <label className="block"><span className="mb-1.5 block text-xs font-medium text-slate-700">{label} {optional ? <span className="font-normal text-slate-400">(optional)</span> : null}</span>{children}{helper ? <span className="mt-1 block text-[10px] text-slate-500">{helper}</span> : null}</label>;
@@ -36,11 +36,11 @@ export function ReadOnlyCode({ code, generated = false }: { code: string; genera
 }
 
 export function ActiveField({ active, onChange }: { active: boolean; onChange: (active: boolean) => void }) {
-  return <label className="flex cursor-pointer items-center justify-between gap-4 rounded-xl border border-slate-200 px-3.5 py-3"><span><span className="block text-xs font-medium text-slate-800">Active</span><span className="mt-0.5 block text-[10px] text-slate-500">{active ? "Available for future use" : "Unavailable for future use"}</span></span><input checked={active} className="size-4 accent-[#078ece]" onChange={(event) => onChange(event.target.checked)} type="checkbox" /></label>;
+  return <label className="flex cursor-pointer items-center justify-between gap-4 rounded-xl border border-slate-200 px-3.5 py-3"><span><span className="block text-xs font-medium text-slate-800">Active</span><span className="mt-0.5 block text-[10px] text-slate-500">{active ? "Available for future use" : "Unavailable for future use"}</span></span><input checked={active} className="size-4 accent-ring" onChange={(event) => onChange(event.target.checked)} type="checkbox" /></label>;
 }
 
 export function FormActions({ saving, saveLabel, onCancel }: { saving: boolean; saveLabel: string; onCancel: () => void }) {
-  return <div className="flex justify-end gap-2 border-t border-slate-100 pt-4"><button className="h-9 rounded-xl px-3 text-xs font-medium text-slate-600 hover:bg-slate-100" disabled={saving} onClick={onCancel} type="button">Cancel</button><button className="h-9 rounded-xl bg-[#078ece] px-4 text-xs font-semibold text-white hover:bg-[#067fb9] disabled:opacity-60" disabled={saving} type="submit">{saving ? "Saving…" : saveLabel}</button></div>;
+  return <div className="flex justify-end gap-2 border-t border-slate-100 pt-4"><button className="h-9 rounded-xl px-3 text-xs font-medium text-slate-600 hover:bg-slate-100" disabled={saving} onClick={onCancel} type="button">Cancel</button><button className="h-9 rounded-xl bg-primary px-4 text-xs font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-60" disabled={saving} type="submit">{saving ? "Saving…" : saveLabel}</button></div>;
 }
 
 export function Pagination({ page, pageCount, loading, onPageChange }: { page: number; pageCount: number; loading: boolean; onPageChange: (page: number | ((current: number) => number)) => void }) {

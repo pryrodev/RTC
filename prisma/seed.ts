@@ -1,4 +1,7 @@
-import { prisma } from "../src/lib/prisma";
+import dotenv from "dotenv";
+
+dotenv.config({ path: ".env.local" });
+dotenv.config({ path: ".env" });
 
 const groups = [
   { code: "TWO_WHEELERS", name: "Two-wheelers" },
@@ -24,6 +27,7 @@ const categories = [
 ] as const;
 
 async function seedVehicleClassification() {
+  const { prisma } = await import("../src/lib/prisma");
   for (const group of groups) {
     await prisma.vehicleGroup.upsert({
       where: { code: group.code },
@@ -62,4 +66,7 @@ seedVehicleClassification()
     console.error("Vehicle classification seed failed.", error);
     process.exitCode = 1;
   })
-  .finally(async () => prisma.$disconnect());
+  .finally(async () => {
+    const { prisma } = await import("../src/lib/prisma");
+    await prisma.$disconnect();
+  });

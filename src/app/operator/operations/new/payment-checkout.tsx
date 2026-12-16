@@ -1,35 +1,128 @@
 "use client";
 
-import { useRef, useState } from "react";
-import { LoaderCircle, ShieldCheck } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ArrowLeft, ArrowRight, CircleAlert, Clock3, LoaderCircle, ShieldCheck } from "lucide-react";
+import { Badge } from "@/components/reui/badge";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { useCreatePaymentCheckout } from "@/features/operator/payments/hooks/use-create-payment-checkout";
+import { useRefreshOperatorPayment } from "@/features/operator/payments/hooks/use-refresh-operator-payment";
 
-export default function PaymentCheckout({ assessmentId }: { assessmentId: string }) {
+type PaymentCheckoutProps = {
+  assessmentId: string;
+  onBack: () => void;
+  onPaymentVerified: (operationStatus: string) => void;
+};
+
+export default function PaymentCheckout({ assessmentId, onBack, onPaymentVerified }: PaymentCheckoutProps) {
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [message, setMessage] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [checkoutUrl, setCheckoutUrl] = useState("");
+  const [attemptId, setAttemptId] = useState("");
+  const iframeRef = useRef<HTMLIFrameElement>(null);
   const idempotencyKey = useRef("");
+  const checkoutMutation = useCreatePaymentCheckout();
+  const refreshMutation = useRefreshOperatorPayment();
+  const { mutateAsync: refreshPayment, isPending: isRefreshing } = refreshMutation;
+
+  const checkStatus = useCallback(async () => {
+    if (!attemptId || isRefreshing) return;
+    setMessage("");
+    try {
+      const result = await refreshPayment(attemptId);
+      const payment = result.data;
+      if (payment.status === "VERIFIED_PAID" && payment.verificationStatus === "VERIFIED") {
+        setDialogOpen(false);
+        onPaymentVerified(payment.operation?.status ?? "READY_FOR_CLEARANCE");
+        return;
+      }
+      setMessage(payment.status === "PENDING" || payment.status === "PROCESSING" || payment.status === "CREATED"
+        ? "Pesapal has not confirmed payment yet. Keep the checkout open or check again shortly."
+        : "RTC could not verify this payment. Contact an administrator before starting another payment.");
+    } catch (cause) {
+      setMessage(cause instanceof Error ? cause.message : "Payment status could not be checked.");
+    }
+  }, [attemptId, isRefreshing, onPaymentVerified, refreshPayment]);
+
+  useEffect(() => {
+    if (!dialogOpen || !checkoutUrl || !attemptId) return;
+    function onMessage(event: MessageEvent<unknown>) {
+      if (event.origin !== window.location.origin || event.source !== iframeRef.current?.contentWindow) return;
+      if (typeof event.data !== "object" || event.data === null || !("type" in event.data) || event.data.type !== "rtc:pesapal-return") return;
+      void checkStatus();
+    }
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, [dialogOpen, checkoutUrl, attemptId, checkStatus]);
 
   async function begin() {
-    setBusy(true); setMessage("");
+    setMessage("");
     if (!idempotencyKey.current) idempotencyKey.current = crypto.randomUUID();
-    const response = await fetch(`/api/operator/assessments/${assessmentId}/payments`, {
-      method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": idempotencyKey.current },
-      body: JSON.stringify({ contact: { ...(email ? { email } : {}), ...(phone ? { phone } : {}) } }),
-    }).catch(() => null);
-    const result = await response?.json().catch(() => null);
-    setBusy(false);
-    if (!response?.ok || !result?.data?.checkoutUrl) { setMessage(result?.error ?? "Payment checkout is temporarily unavailable."); return; }
-    window.location.assign(result.data.checkoutUrl as string);
+    try {
+      const result = await checkoutMutation.mutateAsync({
+        assessmentId,
+        idempotencyKey: idempotencyKey.current,
+        contact: { ...(email.trim() ? { email: email.trim() } : {}), ...(phone.trim() ? { phone: phone.trim() } : {}) },
+      });
+      const nextUrl = result.data?.checkoutUrl;
+      const nextAttemptId = result.data?.attemptId;
+      if (!nextUrl || !nextAttemptId) {
+        setMessage("Pesapal checkout is temporarily unavailable.");
+        return;
+      }
+      setAttemptId(nextAttemptId);
+      setCheckoutUrl(nextUrl);
+    } catch (cause) {
+      setMessage(cause instanceof Error ? cause.message : "Payment checkout is temporarily unavailable.");
+    }
   }
 
-  return <div className="rounded-xl border border-sky-200 bg-sky-50/70 p-4">
-    <div className="flex items-start gap-2"><ShieldCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-[#078ece]"/><div><p className="text-xs font-semibold text-slate-900">Pay securely with Pesapal</p><p className="mt-1 text-[11px] leading-5 text-slate-600">Enter the payer’s email or phone for hosted checkout. This contact is sent to Pesapal for this request and is not saved in RTC.</p></div></div>
-    <div className="mt-3 grid gap-2 sm:grid-cols-2">
-      <label className="text-[11px] font-medium text-slate-700">Payer email<input autoComplete="email" className="mt-1 h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs outline-none focus:border-[#078ece]" onChange={(event) => setEmail(event.target.value)} placeholder="payer@example.com" type="email" value={email}/></label>
-      <label className="text-[11px] font-medium text-slate-700">Payer phone<input autoComplete="tel" className="mt-1 h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs outline-none focus:border-[#078ece]" onChange={(event) => setPhone(event.target.value)} placeholder="+250…" type="tel" value={phone}/></label>
+  const checkoutFrame = checkoutUrl ? `/operator-payment-frame?url=${encodeURIComponent(checkoutUrl)}` : "";
+  const busy = checkoutMutation.isPending || isRefreshing;
+
+  return <section className="flex flex-col gap-3 border-t border-border pt-3">
+    <div className="flex flex-col gap-1">
+      <p className="text-sm font-semibold text-foreground">Payment</p>
+      <p className="text-sm text-muted-foreground">Continue to Pesapal to choose an available payment method. RTC checks payment with Pesapal before updating this operation.</p>
     </div>
-    <button className="mt-3 inline-flex h-10 items-center gap-2 rounded-lg bg-[#078ece] px-4 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50" disabled={busy || (!email.trim() && !phone.trim())} onClick={() => void begin()} type="button">{busy ? <LoaderCircle className="size-4 animate-spin"/> : null}{busy ? "Preparing checkout…" : "Continue to payment"}</button>
-    {message ? <p aria-live="polite" className="mt-2 text-xs text-rose-700">{message}</p> : null}
-  </div>;
+    {message && !dialogOpen ? <p className="text-sm text-destructive" role="alert">{message}</p> : null}
+    <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between">
+      <Button className="w-full sm:w-auto" onClick={onBack} size="sm" type="button" variant="outline"><ArrowLeft />Back to assessment</Button>
+      <Button className="w-full sm:w-auto" onClick={() => { setMessage(""); setDialogOpen(true); }} size="sm" type="button">{checkoutUrl ? "Resume payment" : "Continue to payment"}<ArrowRight /></Button>
+    </div>
+
+    <Dialog onOpenChange={setDialogOpen} open={dialogOpen}>
+      <DialogContent className={checkoutUrl ? "max-h-[96dvh] gap-3 sm:max-w-5xl" : "sm:max-w-lg"}>
+        {checkoutUrl ? <>
+          <DialogHeader>
+            <DialogTitle>Secure payment</DialogTitle>
+            <DialogDescription>Choose a method in Pesapal. RTC will confirm the result before updating the operation.</DialogDescription>
+          </DialogHeader>
+          <div className="flex items-center gap-2 text-xs text-muted-foreground"><ShieldCheck className="size-4 text-primary" />Payment details are handled by Pesapal.</div>
+          <iframe ref={iframeRef} className="h-[min(66dvh,620px)] min-h-80 w-full rounded-lg border border-border bg-background sm:min-h-[480px]" src={checkoutFrame} title="Pesapal secure checkout" />
+          {message ? <p className="flex items-start gap-2 text-sm text-muted-foreground" role="status"><CircleAlert className="mt-0.5 size-4 shrink-0" />{message}</p> : null}
+          <DialogFooter className="flex-col sm:flex-row sm:items-center sm:justify-between">
+            <Badge variant="warning-light"><Clock3 aria-hidden="true" />Awaiting provider verification</Badge>
+            <Button disabled={busy} onClick={() => void checkStatus()} type="button" variant="outline">{isRefreshing ? <LoaderCircle className="animate-spin" /> : null}Check payment status</Button>
+          </DialogFooter>
+        </> : <>
+          <DialogHeader>
+            <DialogTitle>Payer contact</DialogTitle>
+            <DialogDescription>Pesapal requires an email address or phone number to open checkout. RTC does not save either value.</DialogDescription>
+          </DialogHeader>
+          <div className="flex flex-col gap-4">
+            <div className="flex flex-col gap-1.5"><Label htmlFor="checkout-email">Email address</Label><Input autoComplete="email" id="checkout-email" onChange={(event) => setEmail(event.target.value)} placeholder="name@example.com" type="email" value={email} /></div>
+            <div className="flex flex-col gap-1.5"><Label htmlFor="checkout-phone">Phone number</Label><Input autoComplete="tel" id="checkout-phone" onChange={(event) => setPhone(event.target.value)} placeholder="+250 7xx xxx xxx" type="tel" value={phone} /></div>
+            <p className="text-xs text-muted-foreground">Enter either contact method. The payment method is selected in Pesapal checkout.</p>
+            {message ? <p className="text-sm text-destructive" role="alert">{message}</p> : null}
+          </div>
+          <DialogFooter><Button disabled={busy || (!email.trim() && !phone.trim())} onClick={() => void begin()} type="button">{checkoutMutation.isPending ? <LoaderCircle className="animate-spin" /> : null}{checkoutMutation.isPending ? "Opening secure checkout…" : "Continue to Pesapal"}</Button></DialogFooter>
+        </>}
+      </DialogContent>
+    </Dialog>
+  </section>;
 }

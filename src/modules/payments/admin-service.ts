@@ -3,10 +3,10 @@ import "server-only";
 import { Prisma } from "@/generated/postgresql/client";
 import { prisma } from "@/lib/prisma";
 
-const PAGE_SIZE = 20;
+const DEFAULT_PAGE_SIZE = 20;
 const statuses = ["CREATED", "PENDING", "PROCESSING", "VERIFIED_PAID", "FAILED", "EXPIRED", "CANCELLED", "REVIEW_REQUIRED", "REVERSED", "REFUNDED", "PARTIALLY_REFUNDED"] as const;
 const sortFields = ["createdAt", "amount", "status", "merchantReference", "verificationStatus", "reconciliationStatus", "provider", "currency", "channel", "operation", "vehicle", "border", "operator"] as const;
-type Filters = { q?: string; status?: string; verification?: string; reconciliation?: string; currency?: string; provider?: string; method?: string; from?: string; to?: string; sort?: string; direction?: string; page?: string };
+type Filters = { q?: string; status?: string; verification?: string; reconciliation?: string; currency?: string; provider?: string; method?: string; from?: string; to?: string; sort?: string; direction?: string; page?: string; pageSize?: string };
 
 function buildWhere(filters: Filters): Prisma.PaymentAttemptWhereInput {
   const q = filters.q?.trim().slice(0, 100);
@@ -64,6 +64,8 @@ export async function listAdminPayments(filters: Filters) {
     } },
   };
   const page = Math.min(100_000, Math.max(1, Number.parseInt(filters.page ?? "1", 10) || 1));
+  const requestedPageSize = Number.parseInt(filters.pageSize ?? String(DEFAULT_PAGE_SIZE), 10);
+  const pageSize = [20, 50, 100].includes(requestedPageSize) ? requestedPageSize : DEFAULT_PAGE_SIZE;
   const field = sortFields.includes(filters.sort as (typeof sortFields)[number]) ? filters.sort as (typeof sortFields)[number] : "createdAt";
   const direction = filters.direction === "asc" ? "asc" : "desc";
   const orderBy: Prisma.PaymentAttemptOrderByWithRelationInput = field === "operation" ? { assessment: { operation: { reference: direction } } }
@@ -72,13 +74,13 @@ export async function listAdminPayments(filters: Filters) {
     : field === "operator" ? { assessment: { operation: { operator: { name: direction } } } }
     : { [field === "channel" ? "channel" : field]: direction } as Prisma.PaymentAttemptOrderByWithRelationInput;
   const [rows, total, successful, pending, failed, discrepancies, revenue, refunds, outstanding, providers, currencies, methods] = await Promise.all([
-    prisma.paymentAttempt.findMany({ where, orderBy, skip: (page - 1) * PAGE_SIZE, take: PAGE_SIZE, include: { assessment: { include: { operation: { include: { vehicle: { select: { normalizedPlate: true } }, borderPost: { select: { name: true } }, operator: { select: { name: true } } } } } } } }),
+    prisma.paymentAttempt.findMany({ where, orderBy, skip: (page - 1) * pageSize, take: pageSize, include: { assessment: { include: { operation: { include: { vehicle: { select: { normalizedPlate: true } }, borderPost: { select: { name: true } }, operator: { select: { name: true } } } } } } } }),
     prisma.paymentAttempt.count({ where }),
-    prisma.paymentAttempt.count({ where: { AND: [where, { status: "VERIFIED_PAID" }] } }),
+    prisma.paymentAttempt.count({ where: { AND: [where, { status: "VERIFIED_PAID", verificationStatus: "VERIFIED", confirmedAmount: { not: null } }] } }),
     prisma.paymentAttempt.count({ where: { AND: [where, { status: { in: ["CREATED", "PENDING", "PROCESSING"] } }] } }),
     prisma.paymentAttempt.count({ where: { AND: [where, { status: { in: ["FAILED", "EXPIRED", "CANCELLED"] } }] } }),
     prisma.paymentAttempt.count({ where: { AND: [where, { OR: [{ verificationStatus: "MISMATCH" }, { reconciliationStatus: { in: ["DISCREPANCY", "REVIEW_REQUIRED"] } }] }] } }),
-    prisma.paymentAttempt.groupBy({ by: ["currency"], where: { AND: [where, { status: "VERIFIED_PAID" }] }, _sum: { confirmedAmount: true } }),
+    prisma.paymentAttempt.groupBy({ by: ["currency"], where: { AND: [where, { status: "VERIFIED_PAID", verificationStatus: "VERIFIED", confirmedAmount: { not: null } }] }, _sum: { confirmedAmount: true } }),
     prisma.paymentRefund.groupBy({ by: ["currency"], where: { confirmedAt: { not: null }, paymentAttempt: { is: { AND: [where] } } }, _sum: { amount: true } }),
     prisma.taxAssessment.count({ where: assessmentFilters }),
     prisma.paymentAttempt.findMany({ distinct: ["provider"], select: { provider: true }, orderBy: { provider: "asc" } }),
@@ -87,7 +89,7 @@ export async function listAdminPayments(filters: Filters) {
   ]);
   return {
     rows: rows.map((row) => ({ ...row, amount: row.amount.toString(), confirmedAmount: row.confirmedAmount?.toString() ?? null, createdAt: row.createdAt.toISOString(), verifiedAt: row.verifiedAt?.toISOString() ?? null })),
-    total, page, pageCount: Math.max(1, Math.ceil(total / PAGE_SIZE)),
+    total, page, pageSize, pageCount: Math.max(1, Math.ceil(total / pageSize)),
     summary: { attempts: total, successful, pending, failed, discrepancies, revenue: revenue.map((row) => ({ currency: row.currency, amount: row._sum.confirmedAmount?.toString() ?? "0" })), refunds: refunds.map((row) => ({ currency: row.currency, amount: row._sum.amount?.toString() ?? "0" })), outstanding },
     filters, options: { providers: providers.map((row) => row.provider), currencies: currencies.map((row) => row.currency), methods: methods.flatMap((row) => row.channel ? [row.channel] : []) },
   };
@@ -176,7 +178,7 @@ async function listReceipts(filters: ReceiptFilters, borderPostId?: string) {
   const where = buildReceiptWhere(filters, borderPostId);
   const page = Math.max(1, Math.min(100_000, Number.parseInt(filters.page ?? "1", 10) || 1));
   const [rows, total] = await Promise.all([
-    prisma.receipt.findMany({ where, orderBy: [{ issuedAt: "desc" }, { id: "desc" }], skip: (page - 1) * PAGE_SIZE, take: PAGE_SIZE, include: { paymentAttempt: { include: { assessment: { include: { operation: { include: { vehicle: { select: { normalizedPlate: true } }, borderPost: { select: { id: true, name: true } } } } } } } } } }),
+    prisma.receipt.findMany({ where, orderBy: [{ issuedAt: "desc" }, { id: "desc" }], skip: (page - 1) * DEFAULT_PAGE_SIZE, take: DEFAULT_PAGE_SIZE, include: { paymentAttempt: { include: { assessment: { include: { operation: { include: { vehicle: { select: { normalizedPlate: true } }, borderPost: { select: { id: true, name: true } } } } } } } } } }),
     prisma.receipt.count({ where }),
   ]);
   return {
@@ -185,7 +187,7 @@ async function listReceipts(filters: ReceiptFilters, borderPostId?: string) {
       const operation = payment.assessment.operation;
       return { id: receipt.id, receiptNumber: receipt.receiptNumber, paymentAttemptId: payment.id, paymentReference: payment.internalReference, merchantReference: payment.merchantReference, operationReference: operation?.reference ?? "—", vehiclePlate: operation?.vehicle.normalizedPlate ?? "—", borderPost: operation?.borderPost.name ?? "—", borderPostId: operation?.borderPost.id ?? null, amount: (payment.confirmedAmount ?? payment.amount).toString(), currency: payment.confirmedCurrency ?? payment.currency, method: payment.channel ?? "—", issuedAt: receipt.issuedAt.toISOString() };
     }),
-    total, page, pageCount: Math.max(1, Math.ceil(total / PAGE_SIZE)),
+    total, page, pageCount: Math.max(1, Math.ceil(total / DEFAULT_PAGE_SIZE)),
   };
 }
 

@@ -71,7 +71,7 @@ const navigation: NavigationGroup[] = [
 
 type AdminShellProps = {
   children: ReactNode;
-  user: { name: string; email: string };
+  user: { id: string; name: string; email: string };
   role: "CENTRAL_ADMIN" | "FINANCE";
 };
 
@@ -112,7 +112,7 @@ function SidebarContents({
     <>
       <div className={`flex h-[76px] shrink-0 items-center border-b border-white/10 ${collapsed ? "justify-between px-2" : "justify-between gap-3 px-5"}`}>
         <div className={`flex min-w-0 items-center ${collapsed ? "gap-0" : "gap-3"}`}>
-          <span className={`flex shrink-0 items-center justify-center rounded-xl bg-[#078ece] font-bold text-white shadow-lg shadow-black/20 ${collapsed ? "size-8 text-xs" : "size-10 text-sm"}`}>
+          <span className={`flex shrink-0 items-center justify-center rounded-xl bg-foreground font-bold text-background shadow-lg shadow-black/20 ${collapsed ? "size-8 text-xs" : "size-10 text-sm"}`}>
             R
           </span>
           {!collapsed ? (
@@ -130,7 +130,7 @@ function SidebarContents({
           title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
           type="button"
         >
-          {collapsed ? <ChevronRight aria-hidden="true" className="size-4" /> : <ChevronLeft aria-hidden="true" className="size-4" />}
+          {collapsed ? <ChevronRight aria-hidden="true" className="size-4" data-preserve-icon-size="" /> : <ChevronLeft aria-hidden="true" className="size-4" data-preserve-icon-size="" />}
         </button> : null}
       </div>
 
@@ -147,8 +147,8 @@ function SidebarContents({
                 const Icon = item.icon;
                 const active = isItemActive(pathname, item.href);
                 const className = [
-                  "group flex min-h-10 items-center rounded-xl text-[13px] font-medium transition-colors",
-                  collapsed ? "justify-center px-2" : "gap-3 px-3",
+                  "group flex min-h-10 items-center rounded-xl text-sm leading-5 font-medium transition-colors",
+                  collapsed ? "justify-center px-2" : "gap-2 px-3",
                   active
                     ? "bg-white/10 text-white shadow-sm ring-1 ring-inset ring-white/10"
                     : item.available
@@ -166,7 +166,7 @@ function SidebarContents({
                         onClick={onNavigate}
                         title={collapsed ? item.label : undefined}
                       >
-                        <Icon aria-hidden="true" className={`size-[17px] shrink-0 ${active ? "text-white" : ""}`} />
+                        <Icon aria-hidden="true" className={`size-[1lh] shrink-0 ${active ? "text-white" : ""}`} data-preserve-icon-size="" />
                         {!collapsed ? <span className="truncate">{item.label}</span> : <span className="sr-only">{item.label}</span>}
                       </Link>
                     ) : (
@@ -175,7 +175,7 @@ function SidebarContents({
                         className={className}
                         title={collapsed ? `${item.label} — coming soon` : undefined}
                       >
-                        <Icon aria-hidden="true" className="size-[17px] shrink-0" />
+                        <Icon aria-hidden="true" className="size-[1lh] shrink-0" data-preserve-icon-size="" />
                         {!collapsed ? (
                           <>
                             <span className="min-w-0 flex-1 truncate">{item.label}</span>
@@ -214,7 +214,7 @@ export default function AdminShell({ children, user, role }: AdminShellProps) {
             onClick={() => setMobileOpen(false)}
             type="button"
           />
-          <aside className="absolute inset-y-0 left-0 flex w-[min(290px,85vw)] flex-col bg-[#078ece] shadow-2xl">
+          <aside className="absolute inset-y-0 left-0 flex w-[min(290px,85vw)] flex-col bg-foreground shadow-2xl">
             <div className="absolute right-3 top-5 z-10">
               <button
                 aria-label="Close navigation menu"
@@ -222,7 +222,7 @@ export default function AdminShell({ children, user, role }: AdminShellProps) {
                 onClick={() => setMobileOpen(false)}
                 type="button"
               >
-                <X aria-hidden="true" className="size-4" />
+                <X aria-hidden="true" className="size-4" data-preserve-icon-size="" />
               </button>
             </div>
             <SidebarContents collapsed={false} pathname={pathname} role={role} onNavigate={() => setMobileOpen(false)} />
@@ -232,7 +232,7 @@ export default function AdminShell({ children, user, role }: AdminShellProps) {
 
       <div className="flex min-h-dvh">
         <aside
-          className={`sticky top-0 hidden h-dvh shrink-0 flex-col bg-[#078ece] text-white transition-[width] duration-200 ease-out lg:flex ${collapsed ? "w-[78px]" : "w-[272px]"}`}
+          className={`sticky top-0 hidden h-dvh shrink-0 flex-col bg-foreground text-background transition-[width] duration-200 ease-out lg:flex ${collapsed ? "w-[78px]" : "w-[272px]"}`}
         >
           <SidebarContents collapsed={collapsed} pathname={pathname} role={role} onNavigate={() => undefined} onToggleCollapse={() => setCollapsed((value) => !value)} />
         </aside>
@@ -242,7 +242,7 @@ export default function AdminShell({ children, user, role }: AdminShellProps) {
             <div className="flex min-w-0 items-center gap-3">
               <button
                 aria-label="Open navigation menu"
-                className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 text-slate-600 transition hover:border-slate-300 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#078ece] lg:hidden"
+                className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 text-slate-600 transition hover:border-slate-300 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:hidden"
                 onClick={() => setMobileOpen(true)}
                 type="button"
               >
@@ -265,7 +265,7 @@ export default function AdminShell({ children, user, role }: AdminShellProps) {
               </div>
               <div className="hidden h-8 w-px bg-slate-200 sm:block" />
               <div className="flex max-w-[190px] items-center gap-2.5">
-                <span aria-hidden="true" className="flex size-9 shrink-0 items-center justify-center rounded-full bg-[#e4f4fb] text-xs font-semibold text-[#0678ad] ring-1 ring-inset ring-[#078ece]/15">
+                <span aria-hidden="true" className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground ring-1 ring-inset ring-ring/15">
                   {getInitials(user.name)}
                 </span>
                 <div className="hidden min-w-0 sm:block">

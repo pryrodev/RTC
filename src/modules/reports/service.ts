@@ -89,7 +89,7 @@ export async function getReports(input: unknown, options: { includeAllDetails?: 
     prisma.paymentAttempt.groupBy({ by: ["status"], where: paymentPeriodWhere, _count: { _all: true } }),
     prisma.paymentAttempt.groupBy({ by: ["verificationStatus"], where: paymentPeriodWhere, _count: { _all: true } }),
     prisma.paymentAttempt.count({ where: paymentPeriodWhere }),
-    prisma.paymentAttempt.count({ where: { AND: [paymentPeriodWhere, { status: { in: paidStates }, verificationStatus: "VERIFIED" }] } }),
+    prisma.paymentAttempt.count({ where: { AND: [paymentPeriodWhere, { status: { in: paidStates }, verificationStatus: "VERIFIED", confirmedAmount: { not: null } }] } }),
     prisma.paymentAttempt.count({ where: { AND: [paymentPeriodWhere, { status: { in: ["CREATED", "PENDING", "PROCESSING"] } }] } }),
     prisma.paymentAttempt.count({ where: { AND: [paymentPeriodWhere, { status: { in: ["FAILED", "EXPIRED", "CANCELLED"] } }] } }),
     prisma.paymentAttempt.groupBy({ by: ["channel"], where: { ...paymentPeriodWhere, channel: { not: null } }, _count: { _all: true } }),
@@ -108,6 +108,7 @@ export async function getReports(input: unknown, options: { includeAllDetails?: 
   const revenueByMethod = new Map<string, Map<string, Prisma.Decimal>>();
   const verifiedPaymentsByBorder = new Map<string, number>();
   const verifiedPaymentsByOperator = new Map<string, number>();
+  const settledAssessmentOperationIds = new Set<string>();
   const pendingAssessmentRows: Array<{ assessmentReference: string; operationReference: string; vehicle: string; border: string; amount: string; settled: string; outstanding: string; currency: string; status: string }> = [];
   const appliedExemptionCounts = new Map<string, { name: string; count: number; ids: Set<string>; taxTypes: Set<string> }>();
   const dailyMovement = new Map<string, { date: string; entries: number; exits: number }>();
@@ -152,13 +153,18 @@ export async function getReports(input: unknown, options: { includeAllDetails?: 
           row.count += 1; if (typeof exemption.id === "string") row.ids.add(exemption.id); row.taxTypes.add(line.taxTypeCode); appliedExemptionCounts.set(exemptionName, row);
         }
       }
+      let assessmentFullyPaid = assessment.decision === "APPLICABLE" && assessedByCurrency.size > 0;
       for (const [currency, assessed] of assessment.decision === "APPLICABLE" ? assessedByCurrency : []) {
         const received = sumAmounts(assessment.paymentAttempts.filter((attempt) => attempt.verificationStatus === "VERIFIED" && paidStates.includes(attempt.status) && (attempt.confirmedCurrency ?? attempt.currency) === currency).map((attempt) => decimal(attempt.confirmedAmount)));
         const refunds = sumAmounts(assessment.paymentAttempts.filter((attempt) => attempt.status !== "REVERSED").flatMap((attempt) => attempt.refunds.filter((refund) => refund.currency === currency).map((refund) => refund.amount)));
         const reversals = sumAmounts(assessment.paymentAttempts.filter((attempt) => attempt.verificationStatus === "VERIFIED" && attempt.status === "REVERSED" && (attempt.confirmedCurrency ?? attempt.currency) === currency).map((attempt) => decimal(attempt.confirmedAmount)));
         const { settled, outstanding } = calculateOutstandingBalance(assessed, received, refunds, reversals);
-        if (outstanding.greaterThan(0)) pendingAssessmentRows.push({ assessmentReference: assessment.operationKey, operationReference: operation.reference, vehicle: operation.vehicle.normalizedPlate, border: operation.borderPost.name, amount: assessed.toString(), settled: settled.toString(), outstanding: outstanding.toString(), currency, status: operation.status });
+        if (outstanding.greaterThan(0)) {
+          assessmentFullyPaid = false;
+          pendingAssessmentRows.push({ assessmentReference: assessment.operationKey, operationReference: operation.reference, vehicle: operation.vehicle.normalizedPlate, border: operation.borderPost.name, amount: assessed.toString(), settled: settled.toString(), outstanding: outstanding.toString(), currency, status: operation.status });
+        }
       }
+      if (assessmentFullyPaid) settledAssessmentOperationIds.add(operation.id);
     }
     return { reference: operation.reference, createdAt: operation.createdAt.toISOString(), direction: operation.movementDirection, status: operation.status, vehicle: operation.vehicle.normalizedPlate, category, group, country, border: operation.borderPost.name, operator: operation.operator.name };
   });
@@ -178,16 +184,42 @@ export async function getReports(input: unknown, options: { includeAllDetails?: 
     verifiedPaymentsByBorder.set(borderName, (verifiedPaymentsByBorder.get(borderName) ?? 0) + 1);
     verifiedPaymentsByOperator.set(operatorName, (verifiedPaymentsByOperator.get(operatorName) ?? 0) + 1);
   }
-  const refundRows = await prisma.paymentRefund.findMany({
-    where: {
-      confirmedAt: { gte: range.from, lt: range.to },
-      paymentAttempt: { is: { ...(filters.paymentStatus ? { status: filters.paymentStatus as PaymentAttemptStatus } : { status: { not: "REVERSED" } }), assessment: { is: { operation: { is: buildOperationDimensions({ ...filters, paymentStatus: undefined, paymentMethod: undefined }) } } } } },
-    },
-    select: { paymentAttemptId: true, amount: true, currency: true },
-    take: MAX_REPORT_RECORDS + 1,
-  });
+  const paymentEventScope: Prisma.PaymentAttemptWhereInput = {
+    ...(filters.paymentStatus ? { status: filters.paymentStatus as PaymentAttemptStatus } : {}),
+    ...(filters.paymentMethod ? { channel: filters.paymentMethod } : {}),
+    ...(filters.currency ? { currency: filters.currency } : {}),
+    assessment: { is: { operation: { is: buildOperationDimensions({ ...filters, paymentStatus: undefined, paymentMethod: undefined }) } } },
+  };
+  const [refundRows, reversalRows] = await Promise.all([
+    prisma.paymentRefund.findMany({
+      where: {
+        confirmedAt: { gte: range.from, lt: range.to },
+        paymentAttempt: { is: { ...paymentEventScope, ...(filters.paymentStatus ? {} : { status: { not: "REVERSED" } }) } },
+      },
+      select: { paymentAttemptId: true, amount: true, currency: true },
+      take: MAX_REPORT_RECORDS + 1,
+    }),
+    prisma.paymentVerification.findMany({
+      where: {
+        createdAt: { gte: range.from, lt: range.to },
+        providerStatus: "REVERSED",
+        verificationStatus: "VERIFIED",
+        paymentAttempt: { is: { ...paymentEventScope, ...(filters.paymentStatus ? {} : { status: "REVERSED" }), provider: "PESAPAL" } },
+      },
+      select: { paymentAttemptId: true, amount: true, currency: true, paymentAttempt: { select: { confirmedAmount: true, confirmedCurrency: true, amount: true, currency: true } } },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      take: MAX_REPORT_RECORDS + 1,
+    }),
+  ]);
   if (refundRows.length > MAX_REPORT_RECORDS) throw new Error("This report matches more than 100,000 confirmed refunds. Narrow the reporting period or filters and try again.");
-  const collections = calculateCollections(verifiedAttempts, refundRows);
+  if (reversalRows.length > MAX_REPORT_RECORDS) throw new Error("This report matches more than 100,000 verified reversals. Narrow the reporting period or filters and try again.");
+  const collections = calculateCollections(verifiedAttempts, refundRows, reversalRows.map((row) => ({
+    paymentAttemptId: row.paymentAttemptId,
+    amount: row.amount,
+    currency: row.currency,
+    fallbackAmount: row.paymentAttempt.confirmedAmount ?? row.paymentAttempt.amount,
+    fallbackCurrency: row.paymentAttempt.confirmedCurrency ?? row.paymentAttempt.currency,
+  })));
   const relatedExemptionIds = [...new Set([...appliedExemptionCounts.values()].flatMap((item) => [...item.ids]))];
   const exemptions = relatedExemptionIds.length ? await prisma.taxExemption.findMany({ where: { id: { in: relatedExemptionIds } }, select: { id: true, legalReference: true, reason: true } }) : [];
   const exemptionById = new Map(exemptions.map((item) => [item.id, item]));
@@ -208,10 +240,10 @@ export async function getReports(input: unknown, options: { includeAllDetails?: 
     prisma.borderOperation.count({ where: { ...buildOperationDimensions(filters), status: "UNDER_REVIEW", createdAt: { gte: previousFrom, lt: range.from } } }),
     prisma.paymentAttempt.groupBy({ by: ["confirmedCurrency"], where: { paidAt: { gte: previousFrom, lt: range.from }, status: { in: paidStates }, verificationStatus: "VERIFIED", confirmedAmount: { not: null }, assessment: { is: { operation: { is: buildOperationDimensions({ ...filters, paymentStatus: undefined, paymentMethod: undefined }) } } } }, _sum: { confirmedAmount: true } }),
     prisma.paymentAttempt.count({ where: { AND: [paymentPeriodWhere, { reconciliationStatus: { in: ["NOT_RECONCILED", "DISCREPANCY", "REVIEW_REQUIRED"] } }] } }),
-    prisma.paymentAttempt.groupBy({ by: ["assessmentId"], where: { AND: [paymentPeriodWhere, { status: { in: paidStates }, verificationStatus: "VERIFIED" }] }, _count: { _all: true } }),
+    prisma.paymentAttempt.groupBy({ by: ["assessmentId"], where: { AND: [paymentPeriodWhere, { status: { in: paidStates }, verificationStatus: "VERIFIED", confirmedAmount: { not: null } }] }, _count: { _all: true } }),
   ]);
   const applicableAssessments = operations.filter((operation) => operation.assessment?.decision === "APPLICABLE").length;
-  const settledAssessments = operations.filter((operation) => operation.assessment?.decision === "APPLICABLE" && operation.assessment.paymentAttempts.some((attempt) => attempt.verificationStatus === "VERIFIED" && paidStates.includes(attempt.status))).length;
+  const settledAssessments = operations.filter((operation) => settledAssessmentOperationIds.has(operation.id)).length;
   const totals = {
     operations: operationCounts.total, entries: operationCounts.entries, exits: operationCounts.exits,
     uniqueVehicles: uniqueCount(operations.map((operation) => operation.vehicleId)), cleared: operationCounts.cleared, pending: operationCounts.pending,

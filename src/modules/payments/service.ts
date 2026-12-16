@@ -61,10 +61,12 @@ export async function initiatePayment(input: { assessmentId: string; idempotency
 
   const appUrl = env.APP_URL.replace(/\/$/, "");
   try {
+    const callbackUrl = new URL(env.PESAPAL_CALLBACK_URL ?? `${appUrl}/api/pesapal/callback`);
+    callbackUrl.searchParams.set("embedded", "1");
     const order = await pesapalPaymentProvider.createOrder({
       merchantReference: attempt.merchantReference, currency, amount: providerAmount,
       description: `RTC assessment ${assessment.operation.reference}`,
-      callbackUrl: env.PESAPAL_CALLBACK_URL ?? `${appUrl}/api/pesapal/callback`, contact: input.contact,
+      callbackUrl: callbackUrl.toString(), redirectMode: "PARENT_WINDOW", contact: input.contact,
     });
     const updated = await prisma.paymentAttempt.update({ where: { id: attempt.id }, data: { providerTrackingId: order.trackingId, checkoutUrl: order.checkoutUrl, status: "PENDING", verificationStatus: "PENDING" } });
     await prisma.paymentEvent.create({ data: { paymentAttemptId: attempt.id, deduplicationKey: `submitted:${attempt.id}`, eventMetadata: { type: "PROVIDER_ORDER_ACCEPTED" } } });
@@ -179,4 +181,45 @@ export async function recheckPayment(attemptId: string, actorUserId?: string) {
   const result = await verifyPesapalNotification({ trackingId: attempt.providerTrackingId, merchantReference: attempt.merchantReference, notificationType: "ADMIN_RECHECK" });
   if (actorUserId) await prisma.auditLog.create({ data: { actorUserId, borderPostId: attempt.assessment.operation?.borderPostId, action: "PAYMENT_PROVIDER_RECHECKED", targetType: "PAYMENT_ATTEMPT", targetId: attemptId, summary: "Administrator requested an authoritative provider status recheck." } });
   return result;
+}
+
+export async function refreshOperatorPayment(attemptId: string, borderPostId: string) {
+  const attempt = await prisma.paymentAttempt.findFirst({
+    where: { id: attemptId, assessment: { is: { operation: { is: { borderPostId } } } } },
+    select: {
+      id: true,
+      status: true,
+      verificationStatus: true,
+      providerTrackingId: true,
+      merchantReference: true,
+      receipt: { select: { id: true, receiptNumber: true } },
+      assessment: { select: { operation: { select: { id: true, status: true } } } },
+    },
+  });
+  if (!attempt) throw paymentError("Payment attempt not found.", "NOT_FOUND");
+
+  if (attempt.providerTrackingId && attempt.status !== "VERIFIED_PAID") {
+    await verifyPesapalNotification({
+      trackingId: attempt.providerTrackingId,
+      merchantReference: attempt.merchantReference,
+      notificationType: "OPERATOR_REFRESH",
+    });
+  }
+
+  const refreshed = await prisma.paymentAttempt.findUnique({
+    where: { id: attempt.id },
+    select: {
+      status: true,
+      verificationStatus: true,
+      receipt: { select: { id: true, receiptNumber: true } },
+      assessment: { select: { operation: { select: { id: true, status: true } } } },
+    },
+  });
+  if (!refreshed) throw paymentError("Payment attempt not found.", "NOT_FOUND");
+  return {
+    status: refreshed.status,
+    verificationStatus: refreshed.verificationStatus,
+    receipt: refreshed.receipt,
+    operation: refreshed.assessment.operation,
+  };
 }

@@ -6,7 +6,7 @@ export async function GET(request: Request) {
   const access = await getBorderOperatorApiAccess();
   if ("denial" in access) return access.denial;
   const url = new URL(request.url);
-  const query = operatorVehicleSearchSchema.safeParse({ search: url.searchParams.get("search") ?? "", ...(url.searchParams.has("issuingCountry") ? { issuingCountry: url.searchParams.get("issuingCountry") } : {}), page: url.searchParams.get("page") ?? "1" });
+  const query = operatorVehicleSearchSchema.safeParse({ search: url.searchParams.get("search") ?? "", ...(url.searchParams.has("issuingCountry") ? { issuingCountry: url.searchParams.get("issuingCountry") } : {}), ...(url.searchParams.has("exact") ? { exact: url.searchParams.get("exact") } : {}), page: url.searchParams.get("page") ?? "1" });
   if (!query.success) return Response.json({ error: query.error.issues[0]?.message ?? "Invalid vehicle search." }, { status: 400 });
   return Response.json(await listOperatorVehicles(query.data, access.actorUserId, access.borderPostId), { headers: { "Cache-Control": "private, no-store" } });
 }

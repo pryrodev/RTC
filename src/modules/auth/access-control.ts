@@ -10,6 +10,10 @@ import { hashDeviceCredential } from "@/modules/auth/device-credentials";
 export { createDeviceCredential, hashDeviceCredential } from "@/modules/auth/device-credentials";
 
 const DEVICE_COOKIE_NAME = "rtc-device-credential";
+// Approved border devices are trusted terminals. Keep their browser credential
+// across restarts, then slide its expiry forward whenever the operator workspace
+// refreshes it. Server-side approval and assignment checks still run per request.
+const DEVICE_CREDENTIAL_MAX_AGE_SECONDS = 90 * 24 * 60 * 60;
 
 async function getActiveStaffProfile() {
   const session = await auth.api.getSession({ headers: await headers() });
@@ -87,10 +91,18 @@ export async function getBorderOperatorLayoutContext() {
 
 export async function setDeviceCredentialCookie(credential: string) {
   const cookieStore = await cookies();
-  cookieStore.set(DEVICE_COOKIE_NAME, credential, {
+  cookieStore.set(DEVICE_COOKIE_NAME, "", {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
     sameSite: "strict",
     path: "/operator",
+    maxAge: 0,
+  });
+  cookieStore.set(DEVICE_COOKIE_NAME, credential, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "strict",
+    path: "/",
+    maxAge: DEVICE_CREDENTIAL_MAX_AGE_SECONDS,
   });
 }

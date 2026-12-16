@@ -9,7 +9,7 @@ type MetricCardProps = {
 };
 
 const tones = {
-  blue: "bg-sky-50 text-[#078ece] ring-sky-100",
+  blue: "bg-sky-50 text-foreground ring-sky-100",
   green: "bg-emerald-50 text-emerald-700 ring-emerald-100",
   amber: "bg-amber-50 text-amber-700 ring-amber-100",
   slate: "bg-slate-100 text-slate-600 ring-slate-200",
@@ -21,7 +21,7 @@ export default function MetricCard({ label, value, detail, icon: Icon, tone = "b
       <div className="flex items-start justify-between gap-3">
         <p className="text-xs font-medium text-slate-500">{label}</p>
         <span className={`flex size-8 shrink-0 items-center justify-center rounded-lg ring-1 ring-inset ${tones[tone]}`}>
-          <Icon aria-hidden="true" className="size-4" />
+          <Icon aria-hidden="true" className="size-5" />
         </span>
       </div>
       <p className="mt-3 min-h-8 break-words text-xl font-semibold tracking-tight text-slate-950 sm:text-2xl">{value}</p>

@@ -15,7 +15,7 @@ export async function POST(_request: Request, context: { params: Promise<{ id: s
   catch (error) {
     const code = typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
     if (code === "NOT_FOUND") return Response.json({ error: "That tax rule could not be found." }, { status: 404 });
-    if (code === "RULE_NOT_DRAFT" || code === "RULE_CONFLICT" || code === "SELF_APPROVAL") return Response.json({ error: error instanceof Error ? error.message : "The rule cannot be approved." }, { status: 409 });
+    if (code === "RULE_NOT_DRAFT" || code === "RULE_CONFLICT") return Response.json({ error: error instanceof Error ? error.message : "The rule cannot be approved." }, { status: 409 });
     if (code === "CATEGORY_INACTIVE") return Response.json({ error: error instanceof Error ? error.message : "The vehicle category is inactive." }, { status: 422 });
     if (code === "LEGAL_REFERENCE_REQUIRED" || code === "CURRENCY_NOT_CONFIGURED") return Response.json({ error: error instanceof Error ? error.message : "The rule is missing required approval details." }, { status: 422 });
     return Response.json({ error: "The tax rule could not be approved." }, { status: 500 });

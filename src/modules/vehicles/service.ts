@@ -1,9 +1,73 @@
 import "server-only";
 
+import { Prisma } from "@/generated/postgresql/client";
 import { prisma } from "@/lib/prisma";
-import { vehicleRegistrySearchSchema, type VehicleRegistrySearch } from "@/modules/vehicles/schema";
+import { updateVehicleClassificationSchema, vehicleRegistrySearchSchema, type UpdateVehicleClassificationInput, type VehicleRegistrySearch } from "@/modules/vehicles/schema";
 
 const PAGE_SIZE = 10;
+
+function serviceError(message: string, code: string) {
+  return Object.assign(new Error(message), { code });
+}
+
+export async function reclassifyVehicle(vehicleId: string, input: UpdateVehicleClassificationInput, actorUserId: string) {
+  const data = updateVehicleClassificationSchema.parse(input);
+
+  return prisma.$transaction(async (transaction) => {
+    const vehicle = await transaction.vehicle.findUnique({
+      where: { id: vehicleId },
+      select: {
+        id: true,
+        categoryId: true,
+        category: { select: { id: true, code: true, name: true } },
+      },
+    });
+    if (!vehicle) throw serviceError("Vehicle record not found.", "NOT_FOUND");
+
+    const targetCategory = await transaction.vehicleCategory.findUnique({
+      where: { id: data.categoryId },
+      select: { id: true, code: true, name: true, active: true, group: { select: { name: true, active: true } } },
+    });
+    if (!targetCategory) throw serviceError("Choose an existing vehicle category.", "CATEGORY_NOT_FOUND");
+    if (!targetCategory.active || !targetCategory.group.active) {
+      throw serviceError("Choose an active category in an active vehicle group.", "CATEGORY_INACTIVE");
+    }
+    if (vehicle.categoryId === targetCategory.id) {
+      throw serviceError("This vehicle already has that classification.", "CLASSIFICATION_UNCHANGED");
+    }
+
+    const pendingOperation = await transaction.borderOperation.findFirst({
+      where: { vehicleId, status: { in: ["INITIATED", "VEHICLE_VERIFIED"] } },
+      select: { reference: true, status: true },
+      orderBy: { createdAt: "desc" },
+    });
+    if (pendingOperation) {
+      throw serviceError("Classification cannot change while an operation is awaiting verification or assessment.", "CLASSIFICATION_LOCKED");
+    }
+
+    const updated = await transaction.vehicle.updateMany({
+      where: { id: vehicleId, categoryId: vehicle.categoryId },
+      data: { categoryId: targetCategory.id },
+    });
+    if (updated.count !== 1) throw serviceError("The vehicle classification changed. Refresh and try again.", "CLASSIFICATION_CONFLICT");
+
+    await transaction.auditLog.create({
+      data: {
+        actorUserId,
+        action: "VEHICLE_CLASSIFICATION_CHANGED",
+        targetType: "VEHICLE",
+        targetId: vehicle.id,
+        summary: `Changed vehicle classification from ${vehicle.category.code} (${vehicle.category.name}) to ${targetCategory.code} (${targetCategory.name}). Reason: ${data.reason}`,
+      },
+    });
+
+    return {
+      vehicleId: vehicle.id,
+      previousCategoryId: vehicle.categoryId,
+      category: { id: targetCategory.id, code: targetCategory.code, name: targetCategory.name, groupName: targetCategory.group.name },
+    };
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+}
 
 export async function listVehicles(input: VehicleRegistrySearch) {
   const filters = vehicleRegistrySearchSchema.parse(input);

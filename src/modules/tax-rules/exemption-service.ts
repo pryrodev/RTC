@@ -116,7 +116,6 @@ export async function approveTaxExemption(id: string, actorUserId: string, appro
     const item = await tx.taxExemption.findUnique({ where: { id }, include: { applicableTaxTypes: { include: { taxType: true } } } });
     if (!item) throw serviceError("Tax exemption not found.", "NOT_FOUND");
     if (item.status !== "DRAFT") throw serviceError("Only draft exemptions can be approved.", "EXEMPTION_NOT_DRAFT");
-    if (item.createdById === actorUserId) throw serviceError("The exemption creator cannot approve their own exemption.", "SELF_APPROVAL");
     if (!item.legalReference?.trim() || !legalReferenceVerified) throw serviceError("A legal reference must be recorded and verified before approval.", "LEGAL_REFERENCE_REQUIRED");
     const updated = await tx.taxExemption.update({ where: { id }, data: {
       status: "APPROVED",

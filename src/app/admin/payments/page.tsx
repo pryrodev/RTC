@@ -3,7 +3,14 @@ import { ArrowDownUp, Banknote, CircleAlert, Clock3, Download, Search, ShieldChe
 import { requireCentralAdmin } from "@/modules/auth/access-control";
 import { listAdminPayments } from "@/modules/payments/admin-service";
 import { getPaymentAnalytics } from "@/modules/payments/analytics-service";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Frame, FrameDescription, FrameHeader, FramePanel, FrameTitle } from "@/components/reui/frame";
 import PaymentAnalytics from "./payment-analytics";
+import PaymentLedgerGrid, { type PaymentLedgerRow } from "./payment-ledger-grid";
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 function value(params: Record<string, string | string[] | undefined>, key: string) { const item = params[key]; return typeof item === "string" ? item : ""; }
@@ -12,36 +19,75 @@ function money(amount: string, currency: string) { const [integer, fraction] = a
 export default async function AdminPaymentsPage({ searchParams }: { searchParams: SearchParams }) {
   await requireCentralAdmin();
   const params = await searchParams;
-  const filters = { q: value(params, "q"), status: value(params, "status"), verification: value(params, "verification"), reconciliation: value(params, "reconciliation"), currency: value(params,"currency"), provider: value(params,"provider"), method: value(params,"method"), from: value(params, "from"), to: value(params, "to"), sort: value(params, "sort"), direction: value(params, "direction"), page: value(params, "page") };
+  const filters = { q: value(params, "q"), status: value(params, "status"), verification: value(params, "verification"), reconciliation: value(params, "reconciliation"), currency: value(params, "currency"), provider: value(params, "provider"), method: value(params, "method"), from: value(params, "from"), to: value(params, "to"), sort: value(params, "sort"), direction: value(params, "direction"), page: value(params, "page"), pageSize: value(params, "pageSize") };
   const [data, analytics] = await Promise.all([listAdminPayments(filters), getPaymentAnalytics()]);
   const exportQuery = new URLSearchParams(Object.entries(params).flatMap(([key, item]) => typeof item === "string" && key !== "page" ? [[key, item]] : [])).toString();
   const stats = [
-    { label: "Verified revenue", icon: Banknote, content: data.summary.revenue.length ? data.summary.revenue.map((item) => `${money(item.amount, item.currency)}`).join(" · ") : "—", note: "Shown separately by currency" },
+    { label: "Verified collections", icon: Banknote, content: data.summary.revenue.length ? data.summary.revenue.map((item) => money(item.amount, item.currency)).join(" · ") : "—", note: "Provider verified, by currency" },
     { label: "Payment attempts", icon: ArrowDownUp, content: data.summary.attempts.toLocaleString(), note: `${data.summary.successful} verified` },
-    { label: "Pending payments", icon: Clock3, content: data.summary.pending.toLocaleString(), note: "Awaiting provider result" },
-    { label: "Failed payments", icon: XCircle, content: data.summary.failed.toLocaleString(), note: "Failed, expired or cancelled" },
-    { label: "Confirmed refunds", icon: Banknote, content: data.summary.refunds.length ? data.summary.refunds.map((item) => money(item.amount, item.currency)).join(" · ") : "—", note: "Only confirmed provider refunds" },
+    { label: "Pending", icon: Clock3, content: data.summary.pending.toLocaleString(), note: "Awaiting provider result" },
+    { label: "Failed", icon: XCircle, content: data.summary.failed.toLocaleString(), note: "Failed, expired or cancelled" },
+    { label: "Confirmed refunds", icon: Banknote, content: data.summary.refunds.length ? data.summary.refunds.map((item) => money(item.amount, item.currency)).join(" · ") : "—", note: "Provider confirmed" },
     { label: "Outstanding assessments", icon: Banknote, content: data.summary.outstanding.toLocaleString(), note: "Awaiting verified payment" },
     { label: "Reconciliation issues", icon: CircleAlert, content: data.summary.discrepancies.toLocaleString(), note: "Mismatch or review required" },
   ];
-  return <div className="space-y-6">
-    <header className="flex flex-wrap items-end justify-between gap-3"><div><p className="text-[10px] font-semibold uppercase tracking-[0.17em] text-[#078ece]">Finance</p><h1 className="mt-1 text-2xl font-semibold tracking-tight text-slate-950">Payments</h1><p className="mt-1 text-sm text-slate-500">Provider verified transactions, outstanding assessments and reconciliation status.</p></div><a className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50" href={`/api/admin/payments/export${exportQuery ? `?${exportQuery}` : ""}`}><Download className="size-4"/>Export CSV</a></header>
-    <section aria-label="Payment summary" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{stats.map(({ label, icon: Icon, content, note }) => <article className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm" key={label}><div className="flex items-center justify-between gap-3"><p className="text-xs font-medium text-slate-500">{label}</p><Icon className="size-4 text-[#078ece]"/></div><p className="mt-3 break-words text-xl font-semibold tabular-nums text-slate-950">{content}</p><p className="mt-1 text-[10px] text-slate-500">{note}</p></article>)}</section>
-    <PaymentAnalytics data={analytics}/>
-    <form className="grid gap-2 rounded-2xl border border-slate-200 bg-white p-4 sm:grid-cols-2 lg:grid-cols-6" method="get">
-      <label className="relative lg:col-span-2"><span className="sr-only">Search payments</span><Search className="absolute left-3 top-3 size-4 text-slate-400"/><input className="h-10 w-full rounded-lg border border-slate-200 pl-9 pr-3 text-xs outline-none focus:border-[#078ece]" name="q" placeholder="Payment, operation, plate, border or operator" defaultValue={value(params,"q")}/></label>
-      <select className="h-10 rounded-lg border border-slate-200 px-3 text-xs" name="status" defaultValue={value(params,"status")}><option value="">All payment statuses</option>{["CREATED","PENDING","PROCESSING","VERIFIED_PAID","FAILED","EXPIRED","CANCELLED","REVIEW_REQUIRED","REVERSED","REFUNDED","PARTIALLY_REFUNDED"].map((item)=><option key={item}>{item}</option>)}</select>
-      <select className="h-10 rounded-lg border border-slate-200 px-3 text-xs" name="verification" defaultValue={value(params,"verification")}><option value="">All verification states</option>{["UNVERIFIED","PENDING","VERIFIED","MISMATCH","ERROR"].map((item)=><option key={item}>{item}</option>)}</select>
-      <select className="h-10 rounded-lg border border-slate-200 px-3 text-xs" name="reconciliation" defaultValue={value(params,"reconciliation")}><option value="">All reconciliation</option>{["NOT_RECONCILED","MATCHED","DISCREPANCY","REVIEW_REQUIRED"].map((item)=><option key={item}>{item}</option>)}</select>
-      <select className="h-10 rounded-lg border border-slate-200 px-3 text-xs" name="currency" defaultValue={value(params,"currency")}><option value="">All currencies</option>{data.options.currencies.map((item)=><option key={item}>{item}</option>)}</select>
-      <select className="h-10 rounded-lg border border-slate-200 px-3 text-xs" name="provider" defaultValue={value(params,"provider")}><option value="">All providers</option>{data.options.providers.map((item)=><option key={item}>{item}</option>)}</select>
-      <select className="h-10 rounded-lg border border-slate-200 px-3 text-xs" name="method" defaultValue={value(params,"method")}><option value="">All methods</option>{data.options.methods.map((item)=><option key={item}>{item}</option>)}</select>
-      <input aria-label="From date" className="h-10 rounded-lg border border-slate-200 px-3 text-xs" type="date" name="from" defaultValue={value(params,"from")}/><input aria-label="To date" className="h-10 rounded-lg border border-slate-200 px-3 text-xs" type="date" name="to" defaultValue={value(params,"to")}/>
-      <div className="flex items-center gap-2 lg:col-span-6"><select className="h-9 rounded-lg border border-slate-200 px-3 text-xs" name="sort" defaultValue={value(params,"sort") || "createdAt"}>{[["createdAt","Date"],["amount","Amount"],["status","Status"],["merchantReference","Payment reference"],["verificationStatus","Verification"],["reconciliationStatus","Reconciliation"],["provider","Provider"],["currency","Currency"],["channel","Method"],["operation","Operation"],["vehicle","Vehicle plate"],["border","Border post"],["operator","Operator"]].map(([key,label])=><option key={key} value={key}>{label}</option>)}</select><select className="h-9 rounded-lg border border-slate-200 px-3 text-xs" name="direction" defaultValue={value(params,"direction") || "desc"}><option value="desc">Descending</option><option value="asc">Ascending</option></select><button className="inline-flex h-9 items-center gap-2 rounded-lg bg-[#078ece] px-4 text-xs font-semibold text-white" type="submit">Apply filters</button><Link className="text-xs font-medium text-slate-500 hover:text-slate-900" href="/admin/payments">Reset filters</Link></div>
-    </form>
-    <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"><div className="flex items-center justify-between border-b border-slate-100 px-4 py-3"><div><h2 className="text-sm font-semibold text-slate-900">Payment ledger</h2><p className="mt-0.5 text-[10px] text-slate-500">{data.total.toLocaleString()} matching attempts</p></div><span className="inline-flex items-center gap-1 rounded-full bg-slate-50 px-2.5 py-1 text-[10px] text-slate-500"><ShieldCheck className="size-3"/>Provider status is verified server-side</span></div>
-      {data.rows.length ? <div className="overflow-x-auto"><table className="w-full min-w-[1050px] text-left text-xs"><thead className="bg-slate-50 text-[10px] uppercase tracking-wide text-slate-500"><tr>{["Payment reference","Operation / vehicle","Border / operator","Amount","Method / provider","Payment status","Verification","Date",""].map((head)=><th className="px-4 py-3 font-semibold" key={head}>{head}</th>)}</tr></thead><tbody className="divide-y divide-slate-100">{data.rows.map((row)=>{const op=row.assessment.operation;return <tr key={row.id} className="hover:bg-slate-50/70"><td className="px-4 py-3"><Link className="font-semibold text-[#078ece] hover:underline" href={`/admin/payments/${row.id}`}>{row.internalReference}</Link><p className="mt-1 text-[10px] text-slate-400">{row.merchantReference}</p></td><td className="px-4 py-3 font-medium text-slate-800">{op?.reference ?? "—"}<p className="mt-1 text-[10px] text-slate-500">{op?.vehicle.normalizedPlate ?? "—"}</p></td><td className="px-4 py-3 text-slate-700">{op?.borderPost.name ?? "—"}<p className="mt-1 text-[10px] text-slate-500">{op?.operator.name ?? "—"}</p></td><td className="px-4 py-3 font-semibold tabular-nums text-slate-900">{money(row.confirmedAmount ?? row.amount,row.confirmedCurrency ?? row.currency)}{row.confirmedAmount ? <p className="mt-1 text-[10px] font-normal text-slate-400">expected {money(row.amount,row.currency)}</p>:null}</td><td className="px-4 py-3 text-slate-700">{row.channel ?? "—"}<p className="mt-1 text-[10px] text-slate-500">{row.provider}</p></td><td className="px-4 py-3"><span className="rounded-full bg-slate-100 px-2 py-1 text-[10px] font-semibold text-slate-700">{row.status.replaceAll("_"," ")}</span></td><td className="px-4 py-3 text-slate-600">{row.verificationStatus.replaceAll("_"," ")}<p className="mt-1 text-[10px] text-slate-400">{row.reconciliationStatus.replaceAll("_"," ")}</p></td><td className="whitespace-nowrap px-4 py-3 text-slate-600">{new Intl.DateTimeFormat("en",{dateStyle:"medium",timeStyle:"short"}).format(new Date(row.createdAt))}</td><td className="px-4 py-3"><Link className="font-semibold text-[#078ece] hover:underline" href={`/admin/payments/${row.id}`}>View</Link></td></tr>})}</tbody></table></div>:<div className="px-5 py-14 text-center"><Banknote className="mx-auto size-8 text-slate-300"/><p className="mt-3 text-sm font-semibold text-slate-800">No payments match these filters</p><p className="mt-1 text-xs text-slate-500">Provider transactions will appear after an operator starts hosted checkout.</p></div>}
-      <div className="flex items-center justify-between border-t border-slate-100 px-4 py-3 text-xs"><span className="text-slate-500">Page {data.page} of {data.pageCount}</span><div className="flex gap-2">{data.page>1?<Link className="rounded-lg border border-slate-200 px-3 py-2 text-slate-700" href={`?${new URLSearchParams({...Object.fromEntries(Object.entries(params).flatMap(([k,v])=>typeof v==="string"?[[k,v]]:[])),page:String(data.page-1)}).toString()}`}>Previous</Link>:null}{data.page<data.pageCount?<Link className="rounded-lg border border-slate-200 px-3 py-2 text-slate-700" href={`?${new URLSearchParams({...Object.fromEntries(Object.entries(params).flatMap(([k,v])=>typeof v==="string"?[[k,v]]:[])),page:String(data.page+1)}).toString()}`}>Next</Link>:null}</div></div>
+  const ledgerRows: PaymentLedgerRow[] = data.rows.map((row) => {
+    const operation = row.assessment.operation;
+    return {
+      id: row.id,
+      internalReference: row.internalReference,
+      merchantReference: row.merchantReference,
+      operationReference: operation?.reference ?? "—",
+      plate: operation?.vehicle.normalizedPlate ?? "—",
+      border: operation?.borderPost.name ?? "—",
+      operator: operation?.operator.name ?? "—",
+      amount: row.confirmedAmount ?? row.amount,
+      currency: row.confirmedCurrency ?? row.currency,
+      expectedAmount: row.confirmedAmount ? row.amount : null,
+      expectedCurrency: row.currency,
+      method: row.channel ?? "Not reported",
+      provider: row.provider,
+      status: row.status,
+      createdAt: row.createdAt,
+    };
+  });
+
+  return <div className="flex flex-col gap-6">
+    <header className="flex flex-wrap items-end justify-between gap-3">
+      <div className="flex flex-col gap-1">
+        <p className="text-xs font-semibold uppercase tracking-[0.14em] text-primary">Finance</p>
+        <h1 className="text-2xl font-semibold tracking-tight text-foreground">Payments</h1>
+        <p className="text-sm text-muted-foreground">Collections, payment attempts, and reconciliation.</p>
+      </div>
+      <Button nativeButton={false} render={<a href={`/api/admin/payments/export${exportQuery ? `?${exportQuery}` : ""}`} />} size="sm" variant="outline"><Download />Export CSV</Button>
+    </header>
+
+    <section aria-label="Payment summary" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      {stats.map(({ label, icon: Icon, content, note }) => <Card key={label} size="sm"><CardContent className="flex flex-col gap-2"><div className="flex items-center justify-between gap-3"><p className="text-sm font-medium text-muted-foreground">{label}</p><Icon aria-hidden="true" className="size-4 text-muted-foreground" /></div><p className="break-words text-lg font-semibold tabular-nums text-foreground">{content}</p><p className="text-xs text-muted-foreground">{note}</p></CardContent></Card>)}
     </section>
+
+    <PaymentAnalytics data={analytics} />
+
+    <Frame spacing="sm">
+      <FrameHeader className="flex-row items-center justify-between">
+        <div className="flex flex-col gap-0.5"><FrameTitle>Payment ledger</FrameTitle><FrameDescription>{data.total.toLocaleString()} matching attempts · provider status is verified server-side</FrameDescription></div>
+        <ShieldCheck aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+      </FrameHeader>
+      <FramePanel className="p-0">
+        <form className="grid gap-3 border-b border-border p-3 sm:grid-cols-2 xl:grid-cols-4" method="get">
+          <Label className="relative sm:col-span-2"><span className="sr-only">Search payments</span><Search aria-hidden="true" className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" /><Input className="pl-9" name="q" placeholder="Payment, operation, plate, border or operator" defaultValue={value(params, "q")} /></Label>
+          <Select name="status" defaultValue={value(params, "status") || null}><SelectTrigger aria-label="Payment status" className="w-full"><SelectValue placeholder="All payment statuses" /></SelectTrigger><SelectContent>{["CREATED", "PENDING", "PROCESSING", "VERIFIED_PAID", "FAILED", "EXPIRED", "CANCELLED", "REVIEW_REQUIRED", "REVERSED", "REFUNDED", "PARTIALLY_REFUNDED"].map((item) => <SelectItem key={item} value={item}>{item.replaceAll("_", " ")}</SelectItem>)}</SelectContent></Select>
+          <Select name="verification" defaultValue={value(params, "verification") || null}><SelectTrigger aria-label="Verification status" className="w-full"><SelectValue placeholder="All verification states" /></SelectTrigger><SelectContent>{["UNVERIFIED", "PENDING", "VERIFIED", "MISMATCH", "ERROR"].map((item) => <SelectItem key={item} value={item}>{item.replaceAll("_", " ")}</SelectItem>)}</SelectContent></Select>
+          <Select name="reconciliation" defaultValue={value(params, "reconciliation") || null}><SelectTrigger aria-label="Reconciliation status" className="w-full"><SelectValue placeholder="All reconciliation states" /></SelectTrigger><SelectContent>{["NOT_RECONCILED", "MATCHED", "DISCREPANCY", "REVIEW_REQUIRED"].map((item) => <SelectItem key={item} value={item}>{item.replaceAll("_", " ")}</SelectItem>)}</SelectContent></Select>
+          <Select name="currency" defaultValue={value(params, "currency") || null}><SelectTrigger aria-label="Currency" className="w-full"><SelectValue placeholder="All currencies" /></SelectTrigger><SelectContent>{data.options.currencies.map((item) => <SelectItem key={item} value={item}>{item}</SelectItem>)}</SelectContent></Select>
+          <Select name="provider" defaultValue={value(params, "provider") || null}><SelectTrigger aria-label="Provider" className="w-full"><SelectValue placeholder="All providers" /></SelectTrigger><SelectContent>{data.options.providers.map((item) => <SelectItem key={item} value={item}>{item}</SelectItem>)}</SelectContent></Select>
+          <Select name="method" defaultValue={value(params, "method") || null}><SelectTrigger aria-label="Payment method" className="w-full"><SelectValue placeholder="All methods" /></SelectTrigger><SelectContent>{data.options.methods.map((item) => <SelectItem key={item} value={item}>{item}</SelectItem>)}</SelectContent></Select>
+          <Input aria-label="From date" name="from" type="date" defaultValue={value(params, "from")} />
+          <Input aria-label="To date" name="to" type="date" defaultValue={value(params, "to")} />
+          <div className="flex flex-wrap items-center gap-2 sm:col-span-2 xl:col-span-4"><Button size="sm" type="submit"><Search />Apply filters</Button><Button nativeButton={false} render={<Link href="/admin/payments" />} size="sm" variant="outline">Reset</Button><span className="text-xs text-muted-foreground">Sort by selecting a column heading.</span></div>
+        </form>
+        <div className="px-3 pb-2 pt-3"><PaymentLedgerGrid rows={ledgerRows} total={data.total} page={data.page} pageSize={data.pageSize} /></div>
+      </FramePanel>
+    </Frame>
   </div>;
 }

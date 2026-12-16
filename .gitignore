@@ -1,4 +1,12 @@
 node_modules/
+.venv/
+.uv-cache/
+.uv-python/
+.model-home/
+.pnpm-store/
+.pnpm-user/
+pnpm-cache/
+/store/
 .next/
 out/
 coverage/
@@ -9,3 +17,5 @@ test-results/
 !.env.example
 *.tsbuildinfo
 src/generated/
+__pycache__/
+*.py[cod]

@@ -16,7 +16,7 @@ export type ProviderTransaction = {
   amount: string | null; currency: string | null; method: string | null; confirmationCode: string | null;
 };
 export interface PaymentProvider {
-  createOrder(input: { merchantReference: string; currency: string; amount: number; description: string; callbackUrl: string; contact: PayerContact }): Promise<{ trackingId: string; merchantReference: string; checkoutUrl: string }>;
+  createOrder(input: { merchantReference: string; currency: string; amount: number; description: string; callbackUrl: string; redirectMode?: "PARENT_WINDOW"; contact: PayerContact }): Promise<{ trackingId: string; merchantReference: string; checkoutUrl: string }>;
   getTransactionStatus(trackingId: string): Promise<ProviderTransaction>;
 }
 
@@ -64,7 +64,7 @@ export async function registerPesapalIpn(url: string) {
   }, z.object({ ipn_id: z.string().uuid(), status: z.string(), error: z.unknown().nullable().optional() }));
 }
 
-export async function submitPesapalOrder(input: { merchantReference: string; currency: string; amount: number; description: string; callbackUrl: string; contact: PayerContact }) {
+export async function submitPesapalOrder(input: { merchantReference: string; currency: string; amount: number; description: string; callbackUrl: string; redirectMode?: "PARENT_WINDOW"; contact: PayerContact }) {
   const env = config();
   const token = await accessToken();
   const response = await requestJson(`${env.baseUrl}/Transactions/SubmitOrderRequest`, {
@@ -72,6 +72,7 @@ export async function submitPesapalOrder(input: { merchantReference: string; cur
     body: JSON.stringify({
       id: input.merchantReference, currency: input.currency, amount: input.amount,
       description: input.description.slice(0, 100), callback_url: input.callbackUrl,
+      ...(input.redirectMode ? { redirect_mode: input.redirectMode } : {}),
       notification_id: env.PESAPAL_IPN_ID,
       billing_address: { ...(input.contact.email ? { email_address: input.contact.email } : {}), ...(input.contact.phone ? { phone_number: input.contact.phone } : {}) },
     }),

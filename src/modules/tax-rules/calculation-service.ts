@@ -153,4 +153,80 @@ export async function createTaxAssessmentSnapshot(input: TaxSimulationInput & { 
   }
 }
 
+export async function reassessNoMatchSnapshot(input: TaxSimulationInput & { assessmentId: string; operationId: string; borderPostId: string; operationKey: string; idempotencyKey: string; actorUserId: string }) {
+  if (!/^[A-Za-z0-9:_-]{1,100}$/.test(input.operationKey) || !/^[A-Za-z0-9:_-]{1,100}$/.test(input.idempotencyKey)) {
+    throw Object.assign(new Error("Operation and idempotency keys must be 1–100 safe characters."), { code: "INVALID_IDEMPOTENCY_KEY" });
+  }
+
+  const result = await simulateTaxAssessment(input);
+  const totals = result.currency && result.total !== null ? { [result.currency]: result.total } : {};
+  const snapshot = {
+    input: {
+      categoryId: input.categoryId,
+      registrationCountry: input.registrationCountry,
+      movementDirection: input.movementDirection,
+      assessmentDate: input.assessmentDate,
+      grossWeight: input.grossWeight ?? null,
+      axleCount: input.axleCount ?? null,
+      vehicleUsage: input.vehicleUsage ?? null,
+      trailerConfiguration: input.trailerConfiguration ?? null,
+      currency: input.currency ?? null,
+    },
+    result: { decision: result.decision, message: result.message, lines: result.lines },
+  } as Prisma.InputJsonValue;
+
+  return prisma.$transaction(async (tx) => {
+    const current = await tx.taxAssessment.findUnique({
+      where: { id: input.assessmentId },
+      include: { lines: true, paymentAttempts: { select: { id: true } }, receipts: { select: { id: true } }, operation: { select: { id: true, borderPostId: true, status: true } } },
+    });
+    if (!current || current.operationId !== input.operationId || current.operationKey !== input.operationKey || current.operation?.borderPostId !== input.borderPostId) {
+      throw Object.assign(new Error("The saved assessment could not be found for this operation."), { code: "ASSESSMENT_NOT_FOUND" });
+    }
+    if (current.idempotencyKey === input.idempotencyKey) return current;
+    if (current.operation?.status !== "UNDER_REVIEW") {
+      throw Object.assign(new Error("This operation is no longer waiting for assessment review."), { code: "ASSESSMENT_RETRY_NOT_ALLOWED" });
+    }
+    if (current.decision !== "NO_MATCH" || current.lines.length || current.paymentAttempts.length || current.receipts.length) {
+      throw Object.assign(new Error("Only an unpaid NO MATCH assessment can be retried."), { code: "ASSESSMENT_RETRY_NOT_ALLOWED" });
+    }
+
+    const revision = await tx.taxAssessmentRevision.count({ where: { assessmentId: current.id } }) + 1;
+    await tx.taxAssessmentRevision.create({
+      data: {
+        assessmentId: current.id,
+        revision,
+        decision: current.decision,
+        idempotencyKey: current.idempotencyKey,
+        currencyTotals: current.currencyTotals as Prisma.InputJsonValue,
+        snapshot: current.snapshot as Prisma.InputJsonValue,
+        createdAt: current.createdAt,
+      },
+    });
+
+    const assessment = await tx.taxAssessment.update({
+      where: { id: current.id },
+      data: {
+        decision: result.decision,
+        idempotencyKey: input.idempotencyKey,
+        currencyTotals: totals,
+        snapshot,
+        createdAt: new Date(),
+        lines: { create: result.lines.map((line) => ({ taxRuleId: line.ruleId, taxTypeCode: line.snapshot.taxTypeCode as string, currency: line.currency, amount: new Prisma.Decimal(line.amount), ruleSnapshot: line.snapshot as Prisma.InputJsonValue })) },
+      },
+      include: { lines: true },
+    });
+    await tx.auditLog.create({
+      data: {
+        actorUserId: input.actorUserId,
+        targetId: assessment.id,
+        action: "TAX_ASSESSMENT_REASSESSED",
+        targetType: "TAX_ASSESSMENT",
+        summary: `Reassessed a prior NO_MATCH result as revision ${revision + 1}. The prior result is retained in assessment history.`,
+      },
+    });
+    return assessment;
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, maxWait: 5_000, timeout: 15_000 });
+}
+
 function dateOnly(value: Date) { return value.toISOString().slice(0, 10); }

@@ -36,8 +36,8 @@ export default async function CentralAdminPage() {
   return (
     <div className="space-y-8">
       <section className="relative overflow-hidden rounded-3xl bg-[#102236] px-6 py-7 text-white shadow-[0_18px_45px_-28px_rgba(15,23,42,0.7)] sm:px-8 sm:py-8">
-        <div aria-hidden="true" className="pointer-events-none absolute -right-12 -top-28 size-72 rounded-full border-[36px] border-[#078ece]/15" />
-        <div aria-hidden="true" className="pointer-events-none absolute -bottom-24 right-36 size-48 rounded-full bg-[#078ece]/10 blur-2xl" />
+        <div aria-hidden="true" className="pointer-events-none absolute -right-12 -top-28 size-72 rounded-full border-[36px] border-ring/15" />
+        <div aria-hidden="true" className="pointer-events-none absolute -bottom-24 right-36 size-48 rounded-full bg-primary/10 blur-2xl" />
         <div className="relative max-w-2xl">
           <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-[#71cff4]">Central administration</p>
           <h2 className="mt-2 text-2xl font-semibold tracking-tight sm:text-[28px]">
@@ -113,7 +113,7 @@ export default async function CentralAdminPage() {
 
         <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_4px_18px_-14px_rgba(15,23,42,0.3)] sm:p-6" aria-labelledby="revenue-heading">
           <div className="flex items-start gap-3">
-            <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-sky-50 text-[#078ece] ring-1 ring-inset ring-sky-100">
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-sky-50 text-foreground ring-1 ring-inset ring-sky-100">
               <WalletCards aria-hidden="true" className="size-[18px]" />
             </span>
             <div>

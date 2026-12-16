@@ -168,7 +168,6 @@ export async function approveTaxRule(id: string, actorUserId: string, approvalRe
     });
     if (!rule) throw serviceError("Tax rule not found.", "NOT_FOUND");
     if (rule.status !== "DRAFT" || !rule.identity) throw serviceError("Only draft tax rule versions can be approved.", "RULE_NOT_DRAFT");
-    if (rule.createdById === actorUserId || rule.identity.createdById === actorUserId) throw serviceError("The rule creator cannot approve their own rule.", "SELF_APPROVAL");
     if (!rule.category.active || !rule.category.group.active) throw serviceError("Only active vehicle categories can receive approved rules.", "CATEGORY_INACTIVE");
     if (!rule.legalReference?.trim() || !legalReferenceVerified) throw serviceError("A legal reference must be recorded and verified before approval.", "LEGAL_REFERENCE_REQUIRED");
     if (!rule.currencyCode) throw serviceError("Configure this rule with an active currency before approval.", "CURRENCY_NOT_CONFIGURED");

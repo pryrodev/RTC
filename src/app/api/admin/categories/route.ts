@@ -60,8 +60,10 @@ export async function PATCH(request: Request) {
     return Response.json(await updateVehicleCategory(input.data, access.actorUserId));
   } catch (error) {
     if (hasCode(error, "NOT_FOUND")) return Response.json({ error: "That vehicle category could not be found." }, { status: 404 });
+    if (hasCode(error, "CATEGORY_IN_USE")) return Response.json({ error: error instanceof Error ? error.message : "Reclassify vehicles before deactivating this category." }, { status: 409 });
     if (hasCode(error, "GROUP_NOT_FOUND")) return Response.json({ error: "Choose an existing vehicle group." }, { status: 422 });
     if (hasCode(error, "GROUP_INACTIVE")) return Response.json({ error: "An active category must belong to an active group." }, { status: 422 });
+    if (hasCode(error, "P2034")) return Response.json({ error: "A vehicle was assigned to this category at the same time. Refresh and try again." }, { status: 409 });
     return Response.json({ error: "The vehicle category could not be updated." }, { status: 500 });
   }
 }

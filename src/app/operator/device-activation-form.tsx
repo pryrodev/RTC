@@ -1,78 +1,88 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
+import { ArrowRight, KeyRound, RotateCcw } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Field, FieldError } from "@/components/ui/field";
+import { InputOTP, InputOTPGroup, InputOTPSeparator, InputOTPSlot } from "@/components/ui/input-otp";
+import { Frame, FramePanel } from "@/components/reui/frame";
+import { OperatorPageContent } from "@/components/operator/operator-page-content";
+import { notifySuccess } from "@/lib/notifications";
+import { useActivateDevice } from "@/features/operator/device-session/hooks/use-activate-device";
+import { DeviceRecoveryDialog } from "./device-recovery-dialog";
+import { REGEXP_ONLY_DIGITS } from "input-otp";
 
-export default function DeviceActivationForm() {
+export default function DeviceActivationForm({ twoFactorEnabled }: { twoFactorEnabled: boolean }) {
   const router = useRouter();
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [recoveryOpen, setRecoveryOpen] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [code, setCode] = useState("");
+  const activationInProgress = useRef(false);
+  const activationMutation = useActivateDevice();
+  const isSubmitting = activationMutation.isPending;
 
-  async function activateDevice(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setIsSubmitting(true);
-    setErrorMessage(null);
-
-    const formData = new FormData(event.currentTarget);
-    const credential = formData.get("deviceCredential");
-
-    try {
-      const response = await fetch("/api/operator/device-session", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ deviceCredential: typeof credential === "string" ? credential.trim() : "" }),
-      });
-
-      if (!response.ok) {
-        const payload = await response.json().catch(() => null) as { error?: string } | null;
-        setErrorMessage(payload?.error ?? "That device code could not be verified. Ask your administrator for an active code.");
-        setIsSubmitting(false);
-        return;
-      }
-
-      router.refresh();
-    } catch {
-      setErrorMessage("Device activation is unavailable. Check your connection and try again.");
-      setIsSubmitting(false);
+  function handleDialogOpenChange(nextOpen: boolean) {
+    setOpen(nextOpen);
+    if (!nextOpen) {
+      setCode(""); setErrorMessage(null);
     }
   }
 
-  return (
-    <section className="mx-auto max-w-xl rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
-      <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#078ece]">Device activation</p>
-      <h1 className="mt-2 text-2xl font-semibold tracking-tight text-slate-950">Activate this operator device</h1>
-      <p className="mt-3 text-sm leading-6 text-slate-600">
-        Enter the six-digit numeric code issued for this operator device. Previously issued longer codes can still activate devices that have not been activated yet. A code can be used only once.
-      </p>
-      <form className="mt-6 space-y-4" onSubmit={activateDevice}>
-        <label className="block text-sm font-medium text-slate-700" htmlFor="deviceCredential">
-          Device activation code
-        </label>
-        <input
-          autoCapitalize="none"
-          autoComplete="off"
-          autoCorrect="off"
-          className="h-12 w-full rounded-xl border border-slate-300 px-4 font-mono text-sm text-slate-900 outline-none focus:border-[#078ece] focus:ring-4 focus:ring-[#078ece]/15"
-          id="deviceCredential"
-          inputMode="numeric"
-          maxLength={43}
-          minLength={6}
-          name="deviceCredential"
-          pattern="(?:[0-9]{6}|[A-Za-z0-9_-]{43})"
-          required
-          spellCheck={false}
-          title="Enter the six-digit numeric activation code, or a previously issued longer code."
-          type="password"
-        />
-        {errorMessage ? <p className="text-sm text-red-700" role="alert">{errorMessage}</p> : null}
-        <button
-          className="flex h-11 w-full items-center justify-center rounded-xl bg-[#078ece] px-5 text-sm font-semibold text-white transition hover:bg-[#067fb9] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#078ece] disabled:cursor-wait disabled:opacity-70"
-          disabled={isSubmitting}
-          type="submit"
-        >
-          {isSubmitting ? "Activating…" : "Activate device"}
-        </button>
-      </form>
-    </section>
-  );
+  async function submitActivationCode(credential: string) {
+    if (activationInProgress.current || !credential) return;
+    activationInProgress.current = true;
+    setErrorMessage(null);
+    try {
+      await activationMutation.mutateAsync(credential.trim());
+      handleDialogOpenChange(false);
+      notifySuccess("This device is activated.");
+      router.refresh();
+    } catch (cause) {
+      setErrorMessage(cause instanceof Error ? cause.message : "Device activation is unavailable. Check your connection and try again.");
+    } finally {
+      activationInProgress.current = false;
+    }
+  }
+
+  function activateDevice(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    void submitActivationCode(code);
+  }
+
+  return <OperatorPageContent className="flex-1 justify-center">
+    <Frame className="mx-auto w-full max-w-xl" spacing="default">
+      <FramePanel className="flex flex-col gap-4">
+        <div className="flex flex-col gap-1.5">
+          <h2 className="text-2xl font-semibold tracking-tight text-foreground">Activate this device</h2>
+          <p className="text-sm leading-6 text-muted-foreground">Enter the six-digit code from your administrator.</p>
+        </div>
+        <Button onClick={() => { setErrorMessage(null); setCode(""); setOpen(true); }} type="button"><KeyRound data-icon="inline-start" />Enter activation code<ArrowRight data-icon="inline-end" /></Button>
+        <Button className="self-start" onClick={() => setRecoveryOpen(true)} type="button" variant="outline"><RotateCcw data-icon="inline-start" />Restore this browser</Button>
+      </FramePanel>
+    </Frame>
+    <Dialog onOpenChange={handleDialogOpenChange} open={open}>
+      <DialogContent>
+        <DialogHeader><DialogTitle>Activate this device</DialogTitle><DialogDescription>Enter the six-digit code.</DialogDescription></DialogHeader>
+        <form className="flex flex-col gap-4" onSubmit={(event) => void activateDevice(event)}>
+          <Field data-invalid={Boolean(errorMessage)}>
+            <InputOTP aria-describedby={errorMessage ? "activation-error" : undefined} aria-invalid={Boolean(errorMessage) || undefined} aria-label="Six-digit activation code" autoComplete="one-time-code" autoFocus containerClassName="justify-center" id="deviceCredential" inputMode="numeric" maxLength={6} name="deviceCredential" onChange={(value) => { setCode(value); if (errorMessage) setErrorMessage(null); if (value.length === 6) void submitActivationCode(value); }} pattern={REGEXP_ONLY_DIGITS} required value={code}>
+              <InputOTPGroup>
+                <InputOTPSlot aria-invalid={Boolean(errorMessage) || undefined} className="size-12 text-xl sm:size-14 sm:text-2xl" index={0} /><InputOTPSlot aria-invalid={Boolean(errorMessage) || undefined} className="size-12 text-xl sm:size-14 sm:text-2xl" index={1} /><InputOTPSlot aria-invalid={Boolean(errorMessage) || undefined} className="size-12 text-xl sm:size-14 sm:text-2xl" index={2} />
+              </InputOTPGroup>
+              <InputOTPSeparator />
+              <InputOTPGroup>
+                <InputOTPSlot aria-invalid={Boolean(errorMessage) || undefined} className="size-12 text-xl sm:size-14 sm:text-2xl" index={3} /><InputOTPSlot aria-invalid={Boolean(errorMessage) || undefined} className="size-12 text-xl sm:size-14 sm:text-2xl" index={4} /><InputOTPSlot aria-invalid={Boolean(errorMessage) || undefined} className="size-12 text-xl sm:size-14 sm:text-2xl" index={5} />
+              </InputOTPGroup>
+            </InputOTP>
+            {errorMessage ? <FieldError id="activation-error">{errorMessage}</FieldError> : null}
+          </Field>
+          <DialogFooter><Button disabled={isSubmitting || code.length !== 6} type="submit">{isSubmitting ? "Activating…" : "Activate device"}</Button></DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+    <DeviceRecoveryDialog onOpenChange={setRecoveryOpen} open={recoveryOpen} twoFactorEnabled={twoFactorEnabled} />
+  </OperatorPageContent>;
 }

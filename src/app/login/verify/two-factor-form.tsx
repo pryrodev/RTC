@@ -42,7 +42,7 @@ export default function TwoFactorForm() {
       <label htmlFor="two-factor-code" className="sr-only">Authenticator code</label>
       <input
         autoComplete="one-time-code"
-        className="h-12 w-full rounded-full border border-transparent bg-[#c8e6f2] px-6 text-center text-sm tracking-[0.35em] text-slate-800 outline-none placeholder:text-slate-500/70 focus:border-[#078ece]/50 focus:bg-white focus:ring-4 focus:ring-[#078ece]/15"
+        className="h-12 w-full rounded-full border border-transparent bg-[#c8e6f2] px-6 text-center text-sm tracking-[0.35em] text-slate-800 outline-none placeholder:text-slate-500/70 focus:border-ring/50 focus:bg-white focus:ring-4 focus:ring-ring/15"
         id="two-factor-code"
         inputMode="numeric"
         maxLength={6}
@@ -53,7 +53,7 @@ export default function TwoFactorForm() {
       />
       {errorMessage ? <p className="text-center text-xs text-red-700" role="alert">{errorMessage}</p> : null}
       <button
-        className="mx-auto flex h-9 min-w-[130px] items-center justify-center rounded-full bg-[#078ece] px-8 text-[10px] font-semibold uppercase tracking-wide text-white shadow-[0_6px_14px_-6px_rgba(7,142,206,0.9)] transition hover:bg-[#067fb9] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#078ece] disabled:cursor-not-allowed disabled:opacity-90"
+        className="mx-auto flex h-9 min-w-[130px] items-center justify-center rounded-full bg-primary px-8 text-[10px] font-semibold uppercase tracking-wide text-primary-foreground shadow-[0_6px_14px_-6px_rgba(102,186,227,0.9)] transition hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-90"
         disabled={isSubmitting}
         type="submit"
       >

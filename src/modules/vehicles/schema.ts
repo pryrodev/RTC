@@ -7,4 +7,10 @@ export const vehicleRegistrySearchSchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
 });
 
+export const updateVehicleClassificationSchema = z.object({
+  categoryId: z.uuid(),
+  reason: z.string().trim().min(5).max(1000),
+});
+
 export type VehicleRegistrySearch = z.infer<typeof vehicleRegistrySearchSchema>;
+export type UpdateVehicleClassificationInput = z.infer<typeof updateVehicleClassificationSchema>;

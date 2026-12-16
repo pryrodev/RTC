@@ -246,6 +246,7 @@ model Vehicle {
   seatingCapacity      Int?
   vehicleUsage         String?           @db.VarChar(80)
   trailerConfiguration String?           @db.VarChar(80)
+  movementVersion      Int               @default(0)
   createdAt            DateTime          @default(now())
   updatedAt            DateTime          @updatedAt
   category             VehicleCategory   @relation(fields: [categoryId], references: [id], onDelete: Restrict)
@@ -397,10 +398,27 @@ model TaxAssessment {
   operationId     String?             @unique
   operation       BorderOperation?    @relation(fields: [operationId], references: [id], onDelete: Restrict)
   lines           TaxAssessmentLine[]
+  revisions       TaxAssessmentRevision[]
   paymentAttempts PaymentAttempt[]
   receipts        Receipt[]
 
   @@index([decision, createdAt])
+}
+
+model TaxAssessmentRevision {
+  id             String        @id @default(uuid())
+  assessmentId   String
+  revision       Int
+  decision       String        @db.VarChar(40)
+  idempotencyKey String        @db.VarChar(100)
+  currencyTotals Json
+  snapshot       Json
+  createdAt      DateTime
+  supersededAt   DateTime      @default(now())
+  assessment     TaxAssessment @relation(fields: [assessmentId], references: [id], onDelete: Restrict)
+
+  @@unique([assessmentId, revision])
+  @@index([assessmentId, supersededAt])
 }
 
 model TaxAssessmentLine {
@@ -455,6 +473,7 @@ model BorderOperation {
   reference          String                  @unique @db.VarChar(32)
   idempotencyKey     String                  @unique @db.VarChar(100)
   movementDirection  BorderMovementDirection
+  movementSequence   Int
   identificationMethod String                  @default("MANUAL") @db.VarChar(20)
   status             OperationStatus         @default(INITIATED)
   vehicleId          String
@@ -481,6 +500,7 @@ model BorderOperation {
   @@index([borderPostId, createdAt])
   @@index([operatorUserId, createdAt])
   @@index([vehicleId, createdAt])
+  @@unique([vehicleId, movementSequence])
   @@index([status, createdAt])
 }
 

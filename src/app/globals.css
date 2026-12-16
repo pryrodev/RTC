@@ -1,14 +1,82 @@
 @import "tailwindcss";
 
+@custom-variant dark (&:is(.dark *));
+
 :root {
   color-scheme: light;
-  --background: #f5f7fa;
-  --foreground: #14243a;
+  /* Fibonacci HSB palette: primary H=199deg/S=55%/B=89%,
+     text H=199deg/S=89%/B=55%, background H=199deg/S=5%/B=100%,
+     accent H=(199deg + 144deg)/wrapped/S=55%/B=89%. */
+  --background: #f2fbff;
+  --foreground: #0f648c;
+  --card: #ffffff;
+  --card-foreground: #0f648c;
+  --popover: #ffffff;
+  --popover-foreground: #0f648c;
+  --primary: #66bae3;
+  --primary-foreground: #14243a;
+  --secondary: #e8eef4;
+  --secondary-foreground: #14243a;
+  --muted: #eef3f7;
+  --muted-foreground: #64748b;
+  --accent: #e366c1;
+  --accent-foreground: #14243a;
+  --destructive: #b42318;
+  --destructive-foreground: #ffffff;
+  --border: #dbe3ec;
+  --input: #cbd5e1;
+  --ring: #0f648c;
+  --radius: 0.75rem;
   --font-sans: var(--font-exo), ui-sans-serif, system-ui, sans-serif;
+  --text-sm: 0.8125rem;
+  --text-sm--line-height: 1.2rem;
+  --text-base: 0.9375rem;
+  --text-base--line-height: 1.4rem;
+  --text-lg: 1rem;
+  --text-lg--line-height: 1.5rem;
+  --text-xl: 1.125rem;
+  --text-xl--line-height: 1.65rem;
+  --text-2xl: 1.375rem;
+  --text-2xl--line-height: 1.9rem;
+  --success: var(--color-emerald-500);
+  --success-foreground: var(--color-emerald-900);
+  --info: var(--color-violet-500);
+  --info-foreground: var(--color-violet-900);
+  --warning: var(--color-yellow-500);
+  --warning-foreground: var(--color-yellow-900);
+  --invert: var(--color-zinc-900);
+  --invert-foreground: var(--color-zinc-50);
 }
 
 @theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
   --font-sans: var(--font-exo), ui-sans-serif, system-ui, sans-serif;
+  --color-invert-foreground: var(--invert-foreground);
+  --color-invert: var(--invert);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-warning: var(--warning);
+  --color-info-foreground: var(--info-foreground);
+  --color-info: var(--info);
+  --color-success-foreground: var(--success-foreground);
+  --color-success: var(--success);
 }
 
 * {
@@ -27,4 +95,60 @@ input,
 select,
 textarea {
   font: inherit;
+}
+
+:is(button, a, [role="menuitem"], [role="option"], [role="tab"], [data-slot="command-item"]):has(> svg) {
+  column-gap: 0.5rem;
+}
+
+:is(button, a, [role="menuitem"], [role="option"], [role="tab"], [data-slot="command-item"]):has(> svg + *) {
+  font-size: 13px;
+  line-height: 18px;
+}
+
+:is(button, a, [role="menuitem"], [role="option"], [role="tab"], [data-slot="command-item"]):has(> svg) > svg {
+  inline-size: 1lh;
+  block-size: 1lh;
+  flex-shrink: 0;
+}
+
+:is(.flex, .inline-flex):has(> svg + *) {
+  column-gap: 0.5rem;
+}
+
+:is(.flex, .inline-flex):has(> svg + *) > svg {
+  inline-size: 1lh;
+  block-size: 1lh;
+  flex-shrink: 0;
+}
+
+:is(label, div).relative:has(> svg.absolute) > svg.absolute {
+  inline-size: 20px;
+  block-size: 20px;
+  flex-shrink: 0;
+}
+
+:is(span, div):is([class*="size-8"], [class*="size-9"], [class*="size-10"]):has(> svg:only-child) > svg {
+  inline-size: 20px;
+  block-size: 20px;
+  flex-shrink: 0;
+}
+
+.dark {
+  --destructive-foreground: var(--color-red-600);
+  --success: var(--color-emerald-500);
+  --success-foreground: var(--color-emerald-600);
+  --info: var(--color-violet-500);
+  --info-foreground: var(--color-violet-600);
+  --warning: var(--color-yellow-500);
+  --warning-foreground: var(--color-yellow-600);
+  --invert: var(--color-zinc-700);
+  --invert-foreground: var(--color-zinc-50);
+}
+
+/* Keep interface icons compact across pages; sidebar icons retain their
+   component-defined sizes for clear navigation. */
+body svg.lucide:not([data-preserve-icon-size]) {
+  inline-size: 16px;
+  block-size: 16px;
 }

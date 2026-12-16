@@ -14,7 +14,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   catch (error) {
     const code = typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
     if (code === "NOT_FOUND") return Response.json({ error: "That exemption could not be found." }, { status: 404 });
-    if (code === "EXEMPTION_NOT_DRAFT" || code === "SELF_APPROVAL") return Response.json({ error: error instanceof Error ? error.message : "The exemption cannot be approved." }, { status: 409 });
+    if (code === "EXEMPTION_NOT_DRAFT") return Response.json({ error: error instanceof Error ? error.message : "The exemption cannot be approved." }, { status: 409 });
     if (code === "LEGAL_REFERENCE_REQUIRED") return Response.json({ error: error instanceof Error ? error.message : "A verified legal reference is required." }, { status: 422 });
     return Response.json({ error: "The exemption could not be approved." }, { status: 500 });
   }

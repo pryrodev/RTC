@@ -1,39 +1,38 @@
 "use client";
 
-import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
-import { AlertCircle, ArrowRight, Camera, Check, FileText, ImagePlus, LoaderCircle, RefreshCw, ScanLine, ShieldCheck, SwitchCamera, Trash2 } from "lucide-react";
-import { inputClass } from "@/app/admin/categories/catalog-ui";
+import { useEffect, useRef, useState, type ChangeEvent } from "react";
+import { ArrowRight, Camera, Flashlight, ImagePlus, Keyboard, LoaderCircle, ScanLine, SwitchCamera, Trash2, VideoOff } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { CountrySelect } from "@/components/operator/country-select";
+import { countryOptions } from "@/lib/countries";
+import { Frame, FrameHeader, FramePanel, FrameTitle } from "@/components/reui/frame";
+import { OperatorPageContent } from "@/components/operator/operator-page-content";
+import { OperationProgress } from "@/components/operator/operation-progress";
+import NewOperationWorkflow from "@/app/operator/operations/new/workflow";
+import { useReadPlate } from "@/features/operator/ocr/hooks/use-read-plate";
+import { useOperatorVehicles } from "@/features/operator/vehicles/hooks/use-operator-vehicles";
+import type { PlateCandidate } from "@/features/operator/ocr/types";
 
 const maxImageBytes = 8 * 1024 * 1024;
 const allowedImageTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
-type ScanMode = "plate" | "document" | "manual";
-type PlateCandidate = { plate: string; confidence?: number; receipt: string; boundingBox: { x: number; y: number; width: number; height: number } };
 type CameraOption = { deviceId: string; label: string };
 type CameraCapabilities = MediaTrackCapabilities & { zoom?: { min: number; max: number; step?: number }; torch?: boolean; focusMode?: string[] };
-
-function buildCountryOptions() {
-  const names = new Intl.DisplayNames(["en"], { type: "region" });
-  const values: Array<{ code: string; label: string }> = [];
-  for (let first = 65; first <= 90; first++) for (let second = 65; second <= 90; second++) {
-    const code = String.fromCharCode(first, second);
-    const label = names.of(code);
-    if (label && label !== code && !label.toLowerCase().includes("unknown region")) values.push({ code, label });
-  }
-  return values.sort((a, b) => a.label.localeCompare(b.label));
-}
-
-export default function VehicleScanWorkspace() {
-  const router = useRouter();
+export default function VehicleScanWorkspace({ embedded = false, onOperationStarted, onOperationUpdated, currentStep, onWorkflowStepChange }: { embedded?: boolean; onOperationStarted?: () => void; onOperationUpdated?: () => void; currentStep?: number; onWorkflowStepChange?: (step: number) => void }) {
   const videoRef = useRef<HTMLVideoElement>(null);
+  const operationBlockRef = useRef<HTMLElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const imageUrlRef = useRef<string | null>(null);
   const imageBlobRef = useRef<Blob | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const mountedRef = useRef(true);
-  const countryOptions = useMemo(buildCountryOptions, []);
-  const [mode, setMode] = useState<ScanMode>("plate");
+  const [detailsDialogOpen, setDetailsDialogOpen] = useState(false);
+  const [detailsConfirmed, setDetailsConfirmed] = useState(false);
+  const [workflowMounted, setWorkflowMounted] = useState(false);
+  const [standaloneStep, setStandaloneStep] = useState(0);
   const [cameraActive, setCameraActive] = useState(false);
   const [cameraBusy, setCameraBusy] = useState(false);
   const [cameraOptions, setCameraOptions] = useState<CameraOption[]>([]);
@@ -41,19 +40,26 @@ export default function VehicleScanWorkspace() {
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   const [plate, setPlate] = useState("");
   const [country, setCountry] = useState("");
-  const [countrySearch, setCountrySearch] = useState("");
+  const [registryLookupRequested, setRegistryLookupRequested] = useState(false);
   const [candidates, setCandidates] = useState<PlateCandidate[]>([]);
   const [selectedCandidate, setSelectedCandidate] = useState(0);
-  const [providerModel, setProviderModel] = useState("");
   const [source, setSource] = useState<"OCR" | "MANUAL">("MANUAL");
-  const [confirmed, setConfirmed] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [busy, setBusy] = useState(false);
+  const readPlateMutation = useReadPlate();
+  const busy = readPlateMutation.isPending;
+  const registryLookupEnabled = registryLookupRequested && /^[A-Za-z0-9\s-]{2,40}$/.test(plate.trim());
+  const registryLookup = useOperatorVehicles({ search: plate, exact: true }, { enabled: registryLookupEnabled });
+  const registryMatches = registryLookup.data?.items ?? [];
+  const matchedCountry = registryLookupEnabled && registryLookup.isSuccess && registryMatches.length === 1 ? registryMatches[0]!.issuingCountry : "";
+  const resolvedCountry = country || matchedCountry;
+  const countryMatch = registryMatches.find((vehicle) => vehicle.issuingCountry === resolvedCountry);
   const [zoom, setZoom] = useState<number | null>(null);
   const [zoomRange, setZoomRange] = useState<{ min: number; max: number; step: number } | null>(null);
   const [torchAvailable, setTorchAvailable] = useState(false);
   const [torchOn, setTorchOn] = useState(false);
+  const workflowStep = currentStep ?? standaloneStep;
+  const setWorkflowStep = onWorkflowStepChange ?? setStandaloneStep;
 
   useEffect(() => {
     mountedRef.current = true;
@@ -72,7 +78,7 @@ export default function VehicleScanWorkspace() {
   }, []);
 
   function clearRecognition() {
-    setCandidates([]); setSelectedCandidate(0); setProviderModel(""); setSource("MANUAL"); setConfirmed(false);
+    setCandidates([]); setSelectedCandidate(0); setSource("MANUAL"); setRegistryLookupRequested(false); setCountry("");
   }
 
   function stopCamera() {
@@ -148,7 +154,7 @@ export default function VehicleScanWorkspace() {
   async function setImage(blob: Blob) {
     try { await validateImage(blob); }
     catch (cause) { setError(cause instanceof Error ? cause.message : "The image is not valid."); return; }
-    stopCamera(); clearRecognition(); setError(""); setNotice("");
+    stopCamera(); clearRecognition(); setPlate(""); setCountry(""); setError(""); setNotice("");
     if (imageUrlRef.current) URL.revokeObjectURL(imageUrlRef.current);
     const url = URL.createObjectURL(blob); imageUrlRef.current = url; imageBlobRef.current = blob;
     setImageUrl(url);
@@ -161,101 +167,125 @@ export default function VehicleScanWorkspace() {
 
   function clearImage() {
     if (imageUrlRef.current) URL.revokeObjectURL(imageUrlRef.current);
-    imageUrlRef.current = null; imageBlobRef.current = null; setImageUrl(null); clearRecognition(); setError("");
+    imageUrlRef.current = null; imageBlobRef.current = null; setImageUrl(null); clearRecognition(); setPlate(""); setCountry(""); setError(""); setNotice("");
   }
 
   async function recognizePlate() {
     const image = imageBlobRef.current;
     if (!image) { setError("Capture or choose a vehicle image first."); return; }
-    setBusy(true); setError(""); setNotice(""); clearRecognition();
+    setError(""); setNotice(""); clearRecognition(); readPlateMutation.reset();
     try {
       const form = new FormData(); form.set("image", image, "vehicle.jpg");
-      const response = await fetch("/api/operator/ocr/plate", { method: "POST", body: form, cache: "no-store" });
-      const payload = await response.json();
-      if (!response.ok) throw new Error(payload.error ?? "OCR could not process this image.");
-      const result = payload.result as { provider: string; model: string; candidates: PlateCandidate[] };
-      setCandidates(result.candidates); setProviderModel(result.model); setSource("OCR"); setConfirmed(false);
-      if (!result.candidates.length) { setNotice("No plate text was confidently matched from the detected text. Enter the plate manually or rescan a closer, clearer image."); setSource("MANUAL"); return; }
-      setSelectedCandidate(0); setPlate(result.candidates[0]!.plate); setNotice("Check the detected plate carefully. OCR results are suggestions and require your confirmation.");
+      const payload = await readPlateMutation.mutateAsync(form);
+      const result = payload.result;
+      setCandidates(result.candidates); setSource("OCR");
+      if (!result.candidates.length) { setNotice("No plate found. Rescan or enter the plate manually."); setSource("MANUAL"); return; }
+      setSelectedCandidate(0); setPlate(result.candidates[0]!.plate); setCountry(""); setRegistryLookupRequested(true); setDetailsDialogOpen(true);
     } catch (cause) { setError(cause instanceof Error ? cause.message : "OCR could not process this image. You can continue manually."); }
-    finally { setBusy(false); }
   }
 
-  function changePlate(value: string) { setPlate(value.toUpperCase()); setConfirmed(false); }
-  function selectCandidate(index: number) { setSelectedCandidate(index); setPlate(candidates[index]?.plate ?? ""); setSource("OCR"); setConfirmed(false); }
-  function chooseCountry(value: string) {
-    setCountrySearch(value);
-    const match = value.match(/^([A-Z]{2})\s+—\s+/i);
-    setCountry(match ? match[1]!.toUpperCase() : ""); setConfirmed(false);
+  function changePlate(value: string) {
+    const normalized = value.toUpperCase();
+    setPlate(normalized);
+    setCountry(""); setRegistryLookupRequested(false);
+    if (source === "OCR" && normalized !== candidates[selectedCandidate]?.plate.toUpperCase()) {
+      setSource("MANUAL"); setCandidates([]); setSelectedCandidate(0);
+    }
   }
-
+  function selectCandidate(index: number) { setSelectedCandidate(index); setPlate(candidates[index]?.plate ?? ""); setCountry(""); setRegistryLookupRequested(true); setSource("OCR"); }
   function continueToOperation() {
-    if (!confirmed || !canContinue) return;
-    const params = new URLSearchParams({ plate: plate.trim().toUpperCase(), country, identification: source.toLowerCase() });
-    if (source === "OCR" && candidates[selectedCandidate]?.receipt) params.set("ocrReceipt", candidates[selectedCandidate]!.receipt);
-    router.push(`/operator/operations/new?${params.toString()}`);
+    if (!canContinue) return;
+    setDetailsDialogOpen(false);
+    setWorkflowMounted(true);
+    setDetailsConfirmed(true);
+    setWorkflowStep(1);
   }
 
-  const selectedCountryOption = countryOptions.find((item) => item.code === country);
-  const canContinue = /^[A-Za-z0-9\s-]{2,40}$/.test(plate.trim()) && Boolean(selectedCountryOption);
+  useEffect(() => {
+    if (detailsConfirmed) operationBlockRef.current?.scrollIntoView({ block: "start" });
+  }, [detailsConfirmed]);
+
+  function openManualEntry() {
+    setCandidates([]); setSelectedCandidate(0); setSource("MANUAL"); setPlate(""); setCountry(""); setRegistryLookupRequested(false); setError(""); setNotice(""); setDetailsDialogOpen(true);
+  }
+
+  const canContinue = /^[A-Za-z0-9\s-]{2,40}$/.test(plate.trim()) && countryOptions.some((item) => item.code === resolvedCountry);
   const cameraLabel = cameraOptions.length > 1;
+  return (
+    <OperatorPageContent className={embedded ? "gap-4" : "flex-1"}>
+      {!embedded ? <>
+        <header className="flex flex-col gap-1">
+          <h1 className="text-2xl font-semibold tracking-tight text-foreground">{detailsConfirmed ? "Vehicle operation" : "Identify vehicle"}</h1>
+          <p className="text-sm text-muted-foreground">{detailsConfirmed ? "Follow the steps to verify this vehicle and assess its crossing." : "Scan the plate or enter it manually."}</p>
+        </header>
+        <OperationProgress currentStep={workflowStep} />
+      </> : null}
 
-  return <div className="mx-auto max-w-5xl space-y-5">
-    <header className="flex flex-wrap items-end justify-between gap-4">
-      <div><p className="text-[10px] font-semibold uppercase tracking-[0.17em] text-[#078ece]">Vehicle operations</p><h1 className="mt-1.5 text-2xl font-semibold tracking-tight text-slate-950">Identify a vehicle</h1><p className="mt-1.5 max-w-2xl text-sm leading-6 text-slate-500">Scan a plate, prepare an authorized document for a future workflow, or identify a vehicle manually.</p></div>
-      <Link className="inline-flex h-9 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-600 hover:bg-slate-50" href="/operator/operations/new">Open vehicle registry <ArrowRight className="size-3.5" /></Link>
-    </header>
+      {error ? <p className="text-sm text-destructive" role="alert">{error}</p> : null}
+      {notice ? <p className="text-sm text-muted-foreground" role="status">{notice}</p> : null}
 
-    <nav aria-label="Identification mode" className="grid grid-cols-3 gap-2 rounded-xl border border-slate-200 bg-slate-100 p-1">
-      <button aria-pressed={mode === "plate"} className={`flex min-h-10 items-center justify-center gap-2 rounded-lg px-2 text-xs font-semibold ${mode === "plate" ? "bg-white text-[#078ece] shadow-sm" : "text-slate-600"}`} onClick={() => { setMode("plate"); setError(""); }} type="button"><ScanLine className="size-4" /><span>Plate scan</span></button>
-      <button aria-pressed={mode === "document"} className={`flex min-h-10 items-center justify-center gap-2 rounded-lg px-2 text-xs font-semibold ${mode === "document" ? "bg-white text-[#078ece] shadow-sm" : "text-slate-600"}`} onClick={() => { setMode("document"); setError(""); }} type="button"><FileText className="size-4" /><span>Documents</span></button>
-      <button aria-pressed={mode === "manual"} className={`flex min-h-10 items-center justify-center gap-2 rounded-lg px-2 text-xs font-semibold ${mode === "manual" ? "bg-white text-[#078ece] shadow-sm" : "text-slate-600"}`} onClick={() => { setMode("manual"); setSource("MANUAL"); setConfirmed(false); setError(""); }} type="button"><Check className="size-4" /><span>Manual</span></button>
-    </nav>
+      {!detailsConfirmed ? <>
+      <Frame spacing="sm">
+        <FrameHeader>
+          <FrameTitle>Plate image</FrameTitle>
+          <p className="text-sm text-muted-foreground">Capture a clear plate image. Images are not saved.</p>
+        </FrameHeader>
+        <FramePanel className="flex flex-col gap-3 bg-muted/50">
+          <div className="relative aspect-[4/3] overflow-hidden bg-slate-950 md:aspect-[16/7]">
+            <video aria-label="Live camera preview" autoPlay className={`size-full object-cover ${cameraActive ? "block" : "hidden"}`} muted playsInline ref={videoRef} />
+            {imageUrl ? <div aria-label="Captured image preview" className="absolute inset-0 size-full bg-contain bg-center bg-no-repeat bg-slate-950" role="img" style={{ backgroundImage: `url("${imageUrl}")` }} /> : null}
+            {cameraActive && !imageUrl ? <div aria-hidden="true" className="pointer-events-none absolute inset-x-[8%] top-1/2 h-[24%] -translate-y-1/2 border-2 border-dashed border-white/90"><span className="absolute -top-7 left-0 bg-slate-950/80 px-2 py-1 text-xs font-medium text-white">Align plate here</span></div> : null}
+            {!cameraActive && !imageUrl ? <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 px-6 text-center text-white"><Camera aria-hidden="true" className="size-8 text-white/70" /><p className="text-sm font-medium">Ready to scan</p></div> : null}
+            {imageUrl ? <Button aria-label="Remove captured image" className="absolute right-2 top-2 border-destructive/30 bg-destructive/10 text-destructive hover:bg-destructive/15" onClick={clearImage} size="icon-sm" variant="outline"><Trash2 /></Button> : null}
+          </div>
 
-    {mode === "document" ? <section className="rounded-2xl border border-amber-200 bg-amber-50 p-5 sm:p-6"><div className="flex gap-3"><ShieldCheck className="mt-0.5 size-5 shrink-0 text-amber-700" /><div><h2 className="text-sm font-semibold text-amber-950">Document scanning is not enabled</h2><p className="mt-1 text-xs leading-5 text-amber-900">The approved document types and exact fields to extract have not been defined for this workflow. Identity-document OCR is intentionally unavailable. Do not upload identity or registration documents here; continue with plate scanning or manual identification.</p><Link className="mt-3 inline-flex h-9 items-center gap-2 rounded-lg border border-amber-300 bg-white px-3 text-xs font-semibold text-amber-900" href="/operator/scan" onClick={() => setMode("plate")}>Return to plate scan</Link></div></div></section> : null}
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            {cameraActive ? <Button disabled={cameraBusy} onClick={() => void captureFrame()} type="button"><Camera data-icon="inline-start" />Capture plate</Button> : imageUrl ? <Button disabled={busy} onClick={() => void recognizePlate()} type="button">{busy ? <LoaderCircle className="animate-spin" data-icon="inline-start" /> : <ScanLine data-icon="inline-start" />}{busy ? "Reading plate" : "Read plate"}</Button> : <Button disabled={cameraBusy} onClick={() => void startCamera()} type="button">{cameraBusy ? <LoaderCircle className="animate-spin" data-icon="inline-start" /> : <Camera data-icon="inline-start" />}{cameraBusy ? "Opening camera" : "Open camera"}</Button>}
+            {!cameraActive ? <Button aria-label={imageUrl ? "Choose another photo" : "Choose photo"} disabled={cameraBusy || busy} onClick={() => fileInputRef.current?.click()} size="icon" title={imageUrl ? "Choose another photo" : "Choose photo"} type="button" variant="outline"><ImagePlus aria-hidden="true" /></Button> : null}
+            <input accept="image/jpeg,image/png,image/webp" capture="environment" className="sr-only" onChange={(event) => void chooseImage(event)} ref={fileInputRef} type="file" />
+            {cameraLabel ? <Select items={[{ value: "environment", label: "Rear camera" }, { value: "user", label: "Front camera" }, ...cameraOptions.map((item) => ({ value: item.deviceId, label: item.label }))]} onValueChange={(value) => { if (!value) return; setCameraChoice(value); if (cameraActive) void startCamera(value); }} value={cameraChoice === "user" ? "user" : cameraOptions.some((item) => item.deviceId === cameraChoice) ? cameraChoice : "environment"}><SelectTrigger aria-label="Choose camera" className="justify-center gap-0" title="Choose camera"><SwitchCamera aria-hidden="true" /><span className="sr-only"><SelectValue /></span></SelectTrigger><SelectContent><SelectItem value="environment">Rear camera</SelectItem><SelectItem value="user">Front camera</SelectItem>{cameraOptions.map((item) => <SelectItem key={item.deviceId} value={item.deviceId}>{item.label}</SelectItem>)}</SelectContent></Select> : null}
+            {torchAvailable && cameraActive ? <Button aria-label={torchOn ? "Turn flashlight off" : "Turn flashlight on"} aria-pressed={torchOn} onClick={() => void toggleTorch()} size="icon" title={torchOn ? "Turn flashlight off" : "Turn flashlight on"} type="button" variant="outline"><Flashlight aria-hidden="true" /></Button> : null}
+            {cameraActive ? <Button aria-label="Stop camera" disabled={cameraBusy} onClick={stopCamera} size="icon" title="Stop camera" type="button" variant="ghost"><VideoOff aria-hidden="true" /></Button> : <Button aria-label="Enter plate manually" onClick={openManualEntry} size="icon" title="Enter plate manually" type="button" variant="ghost"><Keyboard aria-hidden="true" /></Button>}
+          </div>
 
-    {mode !== "document" ? <>
-      {error ? <div className="flex gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800" role="alert"><AlertCircle className="size-4 shrink-0" />{error}</div> : null}
-      {notice ? <div className="flex gap-2 rounded-xl border border-sky-200 bg-sky-50 p-3 text-xs leading-5 text-sky-900" role="status"><ShieldCheck className="mt-0.5 size-4 shrink-0 text-[#078ece]" />{notice}</div> : null}
+          {cameraActive && zoomRange && zoom !== null ? <div className="flex items-center gap-3"><Label htmlFor="camera-zoom">Zoom</Label><input className="w-full accent-ring" id="camera-zoom" max={zoomRange.max} min={zoomRange.min} onChange={(event) => void applyZoom(Number(event.target.value))} step={zoomRange.step} type="range" value={zoom} /><span className="w-10 text-right text-xs tabular-nums text-muted-foreground">{zoom.toFixed(1)}×</span></div> : null}
+        </FramePanel>
+      </Frame>
 
-      {mode === "plate" ? <div className="grid gap-5 lg:grid-cols-[1.15fr_0.85fr]">
-        <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm" aria-labelledby="camera-heading">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 p-4 sm:px-5"><div className="flex items-center gap-3"><span className="flex size-9 items-center justify-center rounded-xl bg-sky-50 text-[#078ece]"><ScanLine className="size-4.5" /></span><div><h2 className="text-sm font-semibold text-slate-900" id="camera-heading">Plate camera</h2><p className="mt-0.5 text-[10px] text-slate-500">Align the plate in the guide; capture a close, readable image</p></div></div>{cameraActive ? <button className="h-9 rounded-lg border border-slate-200 px-3 text-xs font-semibold text-slate-600 hover:bg-slate-50" onClick={stopCamera} type="button">Stop camera</button> : null}</div>
-          <div className="relative aspect-[4/3] overflow-hidden bg-slate-950 sm:aspect-video"><video aria-label="Live camera preview" autoPlay className={`size-full object-cover ${cameraActive ? "block" : "hidden"}`} muted playsInline ref={videoRef} />{imageUrl ? <div aria-label="Captured image preview" className="absolute inset-0 size-full bg-contain bg-center bg-no-repeat bg-slate-950" role="img" style={{ backgroundImage: `url("${imageUrl}")` }} /> : null}{cameraActive && !imageUrl ? <div aria-hidden="true" className="pointer-events-none absolute inset-x-[8%] top-1/2 h-[24%] -translate-y-1/2 rounded-xl border-2 border-dashed border-white/90 shadow-[0_0_0_999px_rgba(15,23,42,0.28)]"><span className="absolute -top-7 left-0 rounded bg-slate-950/60 px-2 py-1 text-[10px] font-medium text-white">Align plate inside</span></div> : null}{!cameraActive && !imageUrl ? <div className="absolute inset-0 flex flex-col items-center justify-center px-6 text-center text-white"><Camera className="size-10 text-white/70" /><p className="mt-3 text-sm font-semibold">Plate camera</p><p className="mt-1 max-w-sm text-xs leading-5 text-white/65">Use the rear camera and bring the registration plate into focus.</p></div> : null}{imageUrl ? <button aria-label="Remove captured image" className="absolute right-3 top-3 inline-flex size-9 items-center justify-center rounded-lg bg-slate-950/70 text-white hover:bg-slate-950" onClick={clearImage} type="button"><Trash2 className="size-4" /></button> : null}</div>
-          <div className="flex flex-wrap items-center gap-2 p-4 sm:px-5">{cameraActive ? <button className="inline-flex h-9 items-center gap-2 rounded-lg bg-[#078ece] px-3 text-xs font-semibold text-white hover:bg-[#067fb9]" onClick={() => void captureFrame()} type="button"><Camera className="size-3.5" />Capture</button> : <button className="inline-flex h-9 items-center gap-2 rounded-lg bg-[#078ece] px-3 text-xs font-semibold text-white hover:bg-[#067fb9] disabled:opacity-60" disabled={cameraBusy || Boolean(imageUrl)} onClick={() => void startCamera()} type="button">{cameraBusy ? <LoaderCircle className="size-3.5 animate-spin" /> : <Camera className="size-3.5" />}{cameraBusy ? "Opening camera…" : "Open camera"}</button>}
-            <button className="inline-flex h-9 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-600 hover:bg-slate-50" onClick={() => fileInputRef.current?.click()} type="button"><ImagePlus className="size-3.5" />{imageUrl ? "Retake / choose another" : "Choose photo"}</button><input accept="image/jpeg,image/png,image/webp" capture="environment" className="sr-only" onChange={(event) => void chooseImage(event)} ref={fileInputRef} type="file" />
-            {cameraLabel ? <label className="flex h-9 items-center gap-2 rounded-lg border border-slate-200 px-2 text-[10px] text-slate-600"><SwitchCamera className="size-3.5" /><span className="sr-only">Select camera</span><select aria-label="Select camera" className="max-w-40 bg-transparent text-xs" onChange={(event) => { setCameraChoice(event.target.value); if (cameraActive) void startCamera(event.target.value); }} value={cameraChoice === "user" ? "user" : cameraOptions.some((item) => item.deviceId === cameraChoice) ? cameraChoice : "environment"}><option value="environment">Rear camera</option><option value="user">Front camera</option>{cameraOptions.map((item) => <option key={item.deviceId} value={item.deviceId}>{item.label}</option>)}</select></label> : <button className="inline-flex h-9 items-center gap-2 rounded-lg border border-slate-200 px-3 text-xs font-semibold text-slate-600" onClick={() => { const next = cameraChoice === "environment" ? "user" : "environment"; setCameraChoice(next); if (cameraActive) void startCamera(next); }} type="button"><SwitchCamera className="size-3.5" />{cameraChoice === "environment" ? "Use front" : "Use rear"}</button>}
-            {torchAvailable && cameraActive ? <button aria-pressed={torchOn} className="h-9 rounded-lg border border-slate-200 px-3 text-xs font-semibold text-slate-600" onClick={() => void toggleTorch()} type="button">{torchOn ? "Flashlight on" : "Flashlight"}</button> : null}</div>
-          {cameraActive && zoomRange && zoom !== null ? <div className="flex items-center gap-3 px-5 pb-4"><label className="text-[10px] font-medium text-slate-500" htmlFor="camera-zoom">Zoom</label><input className="w-full accent-[#078ece]" id="camera-zoom" max={zoomRange.max} min={zoomRange.min} onChange={(event) => void applyZoom(Number(event.target.value))} step={zoomRange.step} type="range" value={zoom} /><span className="w-10 text-right text-[10px] tabular-nums text-slate-500">{zoom.toFixed(1)}×</span></div> : null}
-        </section>
+      </> : null}
 
-        <IdentificationForm plate={plate} changePlate={changePlate} country={country} countrySearch={countrySearch} chooseCountry={chooseCountry} countryOptions={countryOptions} candidates={candidates} selectedCandidate={selectedCandidate} selectCandidate={selectCandidate} providerModel={providerModel} source={source} busy={busy} imageUrl={imageUrl} confirmed={confirmed} setConfirmed={setConfirmed} canContinue={canContinue} continueToOperation={continueToOperation} recognize={recognizePlate} rescan={() => { clearImage(); setNotice(""); }} />
-      </div> : <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6" aria-labelledby="manual-identification-heading"><p className="text-[10px] font-semibold uppercase tracking-[0.15em] text-[#078ece]">Manual fallback</p><h2 className="mt-1 text-base font-semibold text-slate-900" id="manual-identification-heading">Identify the vehicle manually</h2><p className="mt-1 text-xs leading-5 text-slate-500">Enter the registration number you see on the vehicle, then select the issuing country. The registry lookup is the next step.</p><div className="mt-5 grid gap-4 sm:grid-cols-2"><label className="block text-xs font-medium text-slate-700">Registration number<input autoComplete="off" className={`${inputClass} mt-1.5 uppercase`} maxLength={40} onChange={(event) => { changePlate(event.target.value); setSource("MANUAL"); }} placeholder="Enter plate as displayed" value={plate} /></label><CountryField value={countrySearch} options={countryOptions} onChange={chooseCountry} /></div><ConfirmationActions confirmed={confirmed} setConfirmed={setConfirmed} canContinue={canContinue} continueToOperation={continueToOperation} source={source} model={providerModel} /></section>}
-      <p className="text-[10px] leading-4 text-slate-400">Plate recognition is a suggestion only. The operator confirms plate and country; the server performs registry lookup and category selection. OCR does not set movement, tax, payment or clearance.</p>
-    </> : null}
-  </div>;
-}
+      {candidates.length > 0 && !detailsDialogOpen && !detailsConfirmed ? <Frame spacing="sm"><FrameHeader><FrameTitle>Plate detected</FrameTitle></FrameHeader><FramePanel className="flex flex-wrap items-center justify-between gap-3"><p className="font-mono text-lg font-semibold text-foreground">{plate}</p><Button onClick={() => setDetailsDialogOpen(true)} type="button">Review plate <ArrowRight /></Button></FramePanel></Frame> : null}
 
-function CountryField({ value, options, onChange }: { value: string; options: Array<{ code: string; label: string }>; onChange: (value: string) => void }) {
-  return <label className="block text-xs font-medium text-slate-700">Issuing country<SearchableCountryList options={options} /><input autoComplete="off" className={`${inputClass} mt-1.5`} list="rtc-issuing-countries" onChange={(event) => onChange(event.target.value)} placeholder="Search country or code" value={value} /><span className="mt-1 block text-[10px] text-slate-400">Choose a country from the suggestions.</span></label>;
-}
+      <Dialog onOpenChange={(open) => { setDetailsDialogOpen(open); if (!open && workflowMounted) { setDetailsConfirmed(true); setWorkflowStep(1); } }} open={detailsDialogOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{source === "OCR" ? "Check detected plate" : "Enter plate"}</DialogTitle>
+            <DialogDescription>Check the plate and issuing country before continuing.</DialogDescription>
+          </DialogHeader>
+          <form className="flex flex-col gap-4" onSubmit={(event) => { event.preventDefault(); continueToOperation(); }}>
+            {source === "OCR" && candidates.length > 1 ? <div className="flex flex-col gap-2"><p className="text-sm font-medium">Detected plates</p><div className="flex flex-wrap gap-2">{candidates.map((candidate, index) => <Button aria-pressed={selectedCandidate === index} key={`${candidate.plate}-${index}`} onClick={() => selectCandidate(index)} size="sm" type="button" variant={selectedCandidate === index ? "secondary" : "outline"}>{candidate.plate}</Button>)}</div></div> : null}
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="registration-plate">Plate number</Label>
+              <Input autoComplete="off" autoFocus className="font-mono text-lg font-semibold uppercase" id="registration-plate" maxLength={40} onBlur={() => setRegistryLookupRequested(true)} onChange={(event) => changePlate(event.target.value)} required value={plate} />
+            </div>
+            {registryLookupEnabled && registryLookup.isFetching ? <p className="text-sm text-muted-foreground" role="status">Checking the vehicle registry…</p> : null}
+            {registryLookupEnabled && registryLookup.isError ? <div className="flex flex-wrap items-center gap-2 text-sm text-destructive" role="alert"><span>Could not check the registry.</span><Button onClick={() => void registryLookup.refetch()} size="sm" type="button" variant="outline">Retry</Button></div> : null}
+            {registryLookup.isSuccess && countryMatch ? <div aria-live="polite" className="flex flex-col gap-1"><p className="text-sm font-medium">Registered vehicle found</p><p className="text-sm text-muted-foreground">{countryMatch.category.group.name} · {countryMatch.category.name}</p><div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">{countryMatch.grossWeight ? <span>Gross weight: {countryMatch.grossWeight} t</span> : null}{countryMatch.axleCount ? <span>Axles: {countryMatch.axleCount}</span> : null}{countryMatch.seatingCapacity ? <span>Seats: {countryMatch.seatingCapacity}</span> : null}{countryMatch.vehicleUsage ? <span>Usage: {countryMatch.vehicleUsage}</span> : null}{countryMatch.trailerConfiguration ? <span>Trailer: {countryMatch.trailerConfiguration}</span> : null}</div></div> : null}
+            {registryLookup.isSuccess && registryMatches.length > 1 && !country ? <p className="text-sm text-muted-foreground">More than one country record matches. Choose the correct country.</p> : null}
+            {registryLookup.isSuccess && registryMatches.length === 0 ? <p className="text-sm text-muted-foreground">No registry match. Choose the country to use if this vehicle needs registration.</p> : null}
+            {registryLookup.isSuccess && registryMatches.length > 0 && country && !countryMatch ? <p className="text-sm text-muted-foreground">No vehicle is registered under this country. Check the country or continue to registration.</p> : null}
+            <CountrySelect id="registration-country" onValueChange={setCountry} value={resolvedCountry} />
+            <DialogFooter>
+              <Button onClick={() => setDetailsDialogOpen(false)} type="button" variant="outline">Cancel</Button>
+              <Button disabled={!canContinue} type="submit">{countryMatch ? "Continue with vehicle" : "Continue"} <ArrowRight /></Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
 
-function SearchableCountryList({ options }: { options: Array<{ code: string; label: string }> }) {
-  return <datalist id="rtc-issuing-countries">{options.map((item) => <option key={item.code} value={`${item.code} — ${item.label}`} />)}</datalist>;
-}
-
-function IdentificationForm(props: { plate: string; changePlate: (value: string) => void; country: string; countrySearch: string; chooseCountry: (value: string) => void; countryOptions: Array<{ code: string; label: string }>; candidates: PlateCandidate[]; selectedCandidate: number; selectCandidate: (index: number) => void; providerModel: string; source: "OCR" | "MANUAL"; busy: boolean; imageUrl: string | null; confirmed: boolean; setConfirmed: (value: boolean) => void; canContinue: boolean; continueToOperation: () => void; recognize: () => void; rescan: () => void }) {
-  const selected = props.candidates[props.selectedCandidate];
-  return <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6" aria-labelledby="vehicle-details-heading"><p className="text-[10px] font-semibold uppercase tracking-[0.15em] text-[#078ece]">Plate recognition</p><h2 className="mt-1 text-base font-semibold text-slate-900" id="vehicle-details-heading">Review vehicle details</h2><p className="mt-1 text-xs leading-5 text-slate-500">Captured images are processed for this request and are not saved. Country is never inferred from plate format.</p>
-    <button className="mt-4 inline-flex h-9 w-full items-center justify-center gap-2 rounded-lg border border-[#078ece]/30 bg-sky-50 px-3 text-xs font-semibold text-[#0675a8] disabled:opacity-60" disabled={!props.imageUrl || props.busy} onClick={props.recognize} type="button">{props.busy ? <LoaderCircle className="size-3.5 animate-spin" /> : <ScanLine className="size-3.5" />}{props.busy ? "Reading plate…" : props.candidates.length ? "Rescan plate" : "Read plate with OCR"}</button>
-    {props.candidates.length ? <div className="mt-4 space-y-2"><p className="text-[10px] font-semibold text-slate-600">Detected plate suggestions</p>{props.candidates.map((item, index) => <button aria-pressed={props.selectedCandidate === index} className={`flex w-full items-center justify-between rounded-lg border px-3 py-2 text-left text-xs ${props.selectedCandidate === index ? "border-[#078ece] bg-sky-50" : "border-slate-200"}`} key={`${item.plate}-${index}`} onClick={() => props.selectCandidate(index)} type="button"><span className="font-semibold tracking-wide">{item.plate}</span><span className="text-[10px] text-slate-500">{item.confidence === undefined ? "Confidence unavailable" : `${(item.confidence * 100).toFixed(1)}% text confidence`}</span></button>)}</div> : null}
-    {props.source === "OCR" && selected ? <p className="mt-2 text-[10px] text-slate-400">Provider: NVIDIA NIM · {props.providerModel}</p> : null}
-    <div className="mt-4 space-y-3"><label className="block text-xs font-medium text-slate-700">Registration number<input autoComplete="off" className={`${inputClass} mt-1.5 uppercase`} maxLength={40} onChange={(event) => props.changePlate(event.target.value)} placeholder="Detected plate or enter manually" value={props.plate} /></label><CountryField options={props.countryOptions} onChange={props.chooseCountry} value={props.countrySearch} /></div>
-    <ConfirmationActions confirmed={props.confirmed} setConfirmed={props.setConfirmed} canContinue={props.canContinue} continueToOperation={props.continueToOperation} source={props.source} model={props.providerModel} />
-    {props.imageUrl ? <button className="mt-3 inline-flex h-8 items-center gap-2 text-[10px] font-semibold text-slate-500 hover:text-slate-800" onClick={props.rescan} type="button"><RefreshCw className="size-3" />Retake or replace image</button> : null}
-  </section>;
-}
-
-function ConfirmationActions({ confirmed, setConfirmed, canContinue, continueToOperation, source, model }: { confirmed: boolean; setConfirmed: (value: boolean) => void; canContinue: boolean; continueToOperation: () => void; source: "OCR" | "MANUAL"; model: string }) {
-  return <div className="mt-5 space-y-3 border-t border-slate-100 pt-4"><label className="flex items-start gap-2 text-[11px] leading-5 text-slate-600"><input checked={confirmed} className="mt-1 accent-[#078ece]" onChange={(event) => setConfirmed(event.target.checked)} type="checkbox" /><span>I checked the plate and selected the issuing country. {source === "OCR" ? <span className="text-slate-400">OCR suggestion: {model}</span> : "Identification entered manually."}</span></label><button className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-[#078ece] px-4 text-xs font-semibold text-white hover:bg-[#067fb9] disabled:cursor-not-allowed disabled:opacity-50" disabled={!canContinue || !confirmed} onClick={continueToOperation} type="button">Confirm and look up vehicle <ArrowRight className="size-3.5" /></button><p className="text-[10px] leading-4 text-slate-400">The next step searches the registry and lets you select an existing vehicle or register a missing one. No vehicle details are invented.</p></div>;
+      {workflowMounted ? <section aria-label="Vehicle registry and operation" className="scroll-mt-4" hidden={!detailsConfirmed} ref={operationBlockRef}>
+        <NewOperationWorkflow embedded initialPlate={plate} initialCountry={resolvedCountry} initialIdentification={source} initialOcrReceipt={source === "OCR" ? candidates[selectedCandidate]?.receipt ?? "" : ""} initialVehicle={countryMatch ?? undefined} key={`${plate}-${resolvedCountry}-${source}`} onBackToIdentify={() => { setDetailsConfirmed(false); setWorkflowStep(0); setDetailsDialogOpen(true); }} onOperationStarted={() => { setWorkflowStep(3); onOperationStarted?.(); }} onOperationUpdated={onOperationUpdated} onProgressChange={setWorkflowStep} />
+      </section> : null}
+    </OperatorPageContent>
+  );
 }
