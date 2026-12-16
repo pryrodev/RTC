@@ -66,7 +66,6 @@ export function getServerEnv() {
     }
     if (parsed.data.PAYMENT_PROVIDER === "pesapal") {
       if (!parsed.data.PESAPAL_CONSUMER_KEY || !parsed.data.PESAPAL_CONSUMER_SECRET) throw new Error("Pesapal merchant credentials are required in production.");
-      if (parsed.data.PESAPAL_ENV !== "production") throw new Error("PESAPAL_ENV=production is required for live payments.");
       if (new URL(parsed.data.APP_URL).protocol !== "https:") throw new Error("APP_URL must use HTTPS for production Pesapal notifications.");
       if (parsed.data.PESAPAL_CALLBACK_URL && new URL(parsed.data.PESAPAL_CALLBACK_URL).protocol !== "https:") throw new Error("PESAPAL_CALLBACK_URL must use HTTPS in production.");
       if (parsed.data.PESAPAL_IPN_URL && new URL(parsed.data.PESAPAL_IPN_URL).protocol !== "https:") throw new Error("PESAPAL_IPN_URL must use HTTPS in production.");

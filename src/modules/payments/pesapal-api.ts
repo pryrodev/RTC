@@ -26,7 +26,6 @@ function config(requireIpn = true) {
   const env = getServerEnv();
   if (env.PAYMENT_PROVIDER !== "pesapal") throw new Error("Pesapal is not configured as the payment provider.");
   if (!env.PESAPAL_CONSUMER_KEY || !env.PESAPAL_CONSUMER_SECRET || (requireIpn && !env.PESAPAL_IPN_ID)) throw new Error("Pesapal credentials and a registered IPN ID are required.");
-  if (process.env.NODE_ENV === "production" && env.PESAPAL_ENV !== "production") throw new Error("Pesapal sandbox is disabled in production.");
   const baseUrl = env.PESAPAL_ENV === "production" ? "https://pay.pesapal.com/v3/api" : "https://cybqa.pesapal.com/pesapalv3/api";
   return { ...env, baseUrl };
 }
