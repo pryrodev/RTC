@@ -24,7 +24,7 @@ export function createDatabaseUrl({
   if (provider === "postgresql") {
     query.set("schema", "public");
     if (!new Set(["localhost", "127.0.0.1", "::1"]).has(host.replace(/^\[|\]$/g, "").toLowerCase())) {
-      query.set("sslmode", "require");
+      query.set("sslmode", "verify-full");
     }
   }
   const suffix = query.size ? `?${query.toString()}` : "";
