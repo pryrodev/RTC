@@ -22,6 +22,7 @@ import {
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState, type ReactNode } from "react";
+import { RtcBrandMark } from "@/components/brand/rtc-brand-mark";
 import SignOutButton from "@/components/auth/sign-out-button";
 
 type NavigationItem = {
@@ -112,9 +113,7 @@ function SidebarContents({
     <>
       <div className={`flex h-[76px] shrink-0 items-center border-b border-white/10 ${collapsed ? "justify-between px-2" : "justify-between gap-3 px-5"}`}>
         <div className={`flex min-w-0 items-center ${collapsed ? "gap-0" : "gap-3"}`}>
-          <span className={`flex shrink-0 items-center justify-center rounded-xl bg-foreground font-bold text-background shadow-lg shadow-black/20 ${collapsed ? "size-8 text-xs" : "size-10 text-sm"}`}>
-            R
-          </span>
+          <RtcBrandMark className={`shrink-0 rounded-xl shadow-lg shadow-black/20 ${collapsed ? "size-8" : "size-10"}`} size={collapsed ? 32 : 40} />
           {!collapsed ? (
             <div className="min-w-0">
               <p className="truncate text-sm font-semibold tracking-wide text-white">RTC</p>

@@ -241,6 +241,8 @@ Operator PWA pages
 - /operator/receipts/[id]: receipt and print action.
 - /operator/history: scoped transaction history.
 PWA manifest includes name, short name, icons, start URL and standalone display. Service worker caches only versioned public assets/offline shell, never authenticated API responses, receipts, identity documents or payment pages. Use network-only for sensitive routes. Clear user-specific client state on logout. Show offline warning and disable payment initiation when disconnected. Camera requires HTTPS except localhost.
+
+The initial installable PWA shell is implemented with `src/app/manifest.ts`, generated RTC app icons in `public/icons/`, and `public/sw.js`. The service worker is registered only in production, always fetches navigations from the server, and shows `public/offline.html` only when a navigation fails offline. It does not cache authenticated pages, APIs, receipts, vehicle or identity data, or payment flows. Offline transaction entry and payment initiation are not supported.
 13. Security and operational requirements
 - HTTPS, secure HttpOnly cookies, session expiration, CSRF/origin protection, least privilege, MFA for admins, login/OCR/payment rate limiting.
 - Validate all inputs; use parameterized Prisma queries, safe CSV export (prevent formula injection), redacted structured logs and request IDs.
