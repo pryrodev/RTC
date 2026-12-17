@@ -64,7 +64,7 @@ export async function GET(request: Request) {
       currency: data.collections.map((item) => item.currency).join(", ") || "No verified collection currency",
       summary: [
         { label: "Border operations", value: data.totals.operations.toLocaleString() },
-        { label: "Cleared operations", value: data.totals.cleared.toLocaleString() },
+        { label: "Payments complete", value: data.totals.paymentComplete.toLocaleString() },
         { label: "Unique vehicles", value: data.totals.uniqueVehicles.toLocaleString() },
         { label: "Verified payments", value: data.totals.successfulPayments.toLocaleString() },
         { label: "Outstanding assessments", value: data.totals.outstandingAssessments.toLocaleString() },
@@ -87,7 +87,7 @@ function reportRows(data: Awaited<ReturnType<typeof getReports>>) {
   switch (data.filters.section) {
     case "overview": return { columns: ["Metric", "Value"], rows: [
       ["Border operations", data.totals.operations], ["Entries", data.totals.entries], ["Exits", data.totals.exits], ["Unique vehicles", data.totals.uniqueVehicles],
-      ["Cleared operations", data.totals.cleared], ["Pending operations", data.totals.pending], ["Review required", data.totals.review],
+      ["Payments complete", data.totals.paymentComplete], ["Pending operations", data.totals.pending], ["Review required", data.totals.review],
       ...data.collections.map((item) => [`Gross verified ${item.currency}`, item.gross]), ...data.collections.map((item) => [`Net collections ${item.currency}`, item.net]),
       ["Successful payments", data.totals.successfulPayments], ["Outstanding assessments", data.totals.outstandingAssessments],
     ] as Array<Array<string | number>> };
@@ -104,8 +104,8 @@ function reportRows(data: Awaited<ReturnType<typeof getReports>>) {
       ...data.vehicleGroups.map((item) => ["Vehicle group", item.name, item.count]),
       ...data.categories.map((item) => ["Vehicle category", item.name, item.count]),
     ] };
-    case "borders": return { columns: ["Border post", "Operations", "Cleared", "Under review", "Verified payments", "Average processing minutes"], rows: data.borderPerformance.map((item) => [item.name, item.operations, item.cleared, item.review, item.verifiedPayments, item.averageMinutes ?? "Not available"]) };
-    case "operators": return { columns: ["Operator", "Operations", "Cleared", "Under review", "Verified payments", "Recorded review / clearance decisions"], rows: data.operatorPerformance.map((item) => [item.name, item.operations, item.cleared, item.review, item.verifiedPayments, item.decisions]) };
+    case "borders": return { columns: ["Border post", "Operations", "Payments complete", "Under review", "Verified payments", "Average processing minutes"], rows: data.borderPerformance.map((item) => [item.name, item.operations, item.paymentComplete, item.review, item.verifiedPayments, item.averageMinutes ?? "Not available"]) };
+    case "operators": return { columns: ["Operator", "Operations", "Payments complete", "Under review", "Verified payments", "Recorded review / collection decisions"], rows: data.operatorPerformance.map((item) => [item.name, item.operations, item.paymentComplete, item.review, item.verifiedPayments, item.decisions]) };
     case "payments": return { columns: ["Payment reference", "Operation", "Vehicle plate", "Border", "Operator", "Amount", "Currency", "Method", "Status", "Verification", "Reconciliation", "Created at"], rows: data.payments.map((item) => [item.reference, item.operation, item.plate, item.border, item.operator, item.amount, item.currency, item.method, item.status, item.verification, item.reconciliation, item.createdAt]) };
     case "outstanding": return { columns: ["Assessment", "Operation", "Vehicle plate", "Border", "Assessed", "Settled", "Outstanding", "Currency", "Status"], rows: data.outstanding.map((item) => [item.assessmentReference, item.operationReference, item.vehicle, item.border, item.amount, item.settled, item.outstanding, item.currency, item.status]) };
     case "exemptions": return { columns: ["Exemption", "Applications", "Legal reference", "Tax types", "Authorized reason"], rows: data.exemptions.map((item) => [item.name, item.applications, item.legalReference, item.taxTypes, item.reason]) };
@@ -128,7 +128,7 @@ function describeFilters(data: Awaited<ReturnType<typeof getReports>>) {
 }
 
 function summaryText(data: Awaited<ReturnType<typeof getReports>>) {
-  return `Operations ${data.totals.operations}; cleared ${data.totals.cleared}; unique vehicles ${data.totals.uniqueVehicles}; verified payments ${data.totals.successfulPayments}; outstanding assessments ${data.totals.outstandingAssessments}; reconciliation issues ${data.totals.reconciliationIssues}`;
+  return `Operations ${data.totals.operations}; payments complete ${data.totals.paymentComplete}; unique vehicles ${data.totals.uniqueVehicles}; verified payments ${data.totals.successfulPayments}; outstanding assessments ${data.totals.outstandingAssessments}; reconciliation issues ${data.totals.reconciliationIssues}`;
 }
 
 function excelXml(rows: Array<Array<unknown>>) {

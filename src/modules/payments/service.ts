@@ -141,10 +141,10 @@ export async function verifyPesapalNotification(input: { trackingId: string; mer
       const op = current.assessment.operation;
       if (op?.status === "AWAITING_PAYMENT" && canTransitionOperation(op.status, "READY_FOR_CLEARANCE")) {
         await tx.borderOperation.updateMany({ where: { id: op.id, status: "AWAITING_PAYMENT" }, data: { status: "READY_FOR_CLEARANCE" } });
-        await tx.operationEvent.create({ data: { operationId: op.id, actorUserId: op.operatorUserId, eventType: "PAYMENT_VERIFIED_READY_FOR_CLEARANCE", fromStatus: "AWAITING_PAYMENT", toStatus: "READY_FOR_CLEARANCE", summary: "Server verified payment. Separate border checks and authorized clearance are still required." } });
+        await tx.operationEvent.create({ data: { operationId: op.id, actorUserId: op.operatorUserId, eventType: "PAYMENT_VERIFIED_COLLECTION_COMPLETE", fromStatus: "AWAITING_PAYMENT", toStatus: "READY_FOR_CLEARANCE", summary: "Server verified the provider payment and issued a receipt. RTC fee collection is complete." } });
       }
       if (priorSuccessfulAttempt && op && canTransitionOperation(op.status, "UNDER_REVIEW")) {
-        const reason = "Multiple attempts were successfully paid for one assessment. Finance review is required before clearance.";
+        const reason = "Multiple attempts were successfully paid for one assessment. Finance review is required before the collection can be marked complete.";
         await tx.borderOperation.updateMany({ where: { id: op.id, status: op.status }, data: { status: "UNDER_REVIEW", reviewReason: reason } });
         await tx.operationEvent.create({ data: { operationId: op.id, actorUserId: op.operatorUserId, eventType: "DUPLICATE_PAYMENT_REVIEW", fromStatus: op.status, toStatus: "UNDER_REVIEW", reason, summary: reason } });
       }

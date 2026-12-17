@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { requireBorderOperator } from "@/modules/auth/access-control";
-import { listOperatorReceipts } from "@/modules/payments/admin-service";
+import { operatorReceiptListQuerySchema } from "@/modules/payments/schema";
 import OperatorReceiptRegister from "./operator-receipt-register";
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
@@ -10,7 +10,9 @@ export default async function OperatorReceiptsPage({ searchParams }: { searchPar
   const access = await requireBorderOperator();
   if (!access.borderPost) notFound();
   const params = await searchParams;
-  const filters = { q: value(params,"q"), from: value(params,"from"), to: value(params,"to"), page: value(params,"page") };
-  const data = await listOperatorReceipts(filters, access.borderPost.id);
-  return <OperatorReceiptRegister rows={data.rows} total={data.total} page={data.page} pageCount={data.pageCount} filters={filters}/>;
+  const parsed = operatorReceiptListQuerySchema.safeParse({ q: value(params,"q"), from: value(params,"from"), to: value(params,"to"), page: value(params,"page") || "1" });
+  const filters = parsed.success
+    ? { q: parsed.data.q, from: parsed.data.from ?? "", to: parsed.data.to ?? "", page: parsed.data.page }
+    : { q: "", from: "", to: "", page: 1 };
+  return <OperatorReceiptRegister scope={{ userId: access.session.user.id, borderPostId: access.borderPost.id }} filters={filters} />;
 }

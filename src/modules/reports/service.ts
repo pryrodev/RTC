@@ -46,7 +46,7 @@ const operationInclude = {
   vehicle: { select: { id: true, normalizedPlate: true, issuingCountry: true, category: { select: { id: true, name: true, group: { select: { name: true } } } } } },
   borderPost: { select: { id: true, name: true } },
   operator: { select: { id: true, name: true } },
-  assessment: { include: { lines: { select: { id: true, amount: true, currency: true, taxTypeCode: true, ruleSnapshot: true } }, paymentAttempts: { select: { status: true, verificationStatus: true, amount: true, currency: true, confirmedAmount: true, confirmedCurrency: true, refunds: { where: { confirmedAt: { not: null } }, select: { amount: true, currency: true } } } } } },
+  assessment: { include: { lines: { select: { id: true, amount: true, currency: true, taxTypeCode: true, ruleSnapshot: true } }, paymentAttempts: { select: { status: true, verificationStatus: true, verifiedAt: true, amount: true, currency: true, confirmedAmount: true, confirmedCurrency: true, refunds: { where: { confirmedAt: { not: null } }, select: { amount: true, currency: true } } } } } },
   events: { select: { eventType: true, actorUserId: true, createdAt: true } },
 } satisfies Prisma.BorderOperationInclude;
 
@@ -96,11 +96,11 @@ export async function getReports(input: unknown, options: { includeAllDetails?: 
     prisma.paymentAttempt.groupBy({ by: ["reconciliationStatus"], where: paymentPeriodWhere, _count: { _all: true } }),
   ]);
 
-  const operationCounts = { total: operations.length, entries: 0, exits: 0, cleared: 0, pending: 0, review: 0, cancelled: 0 };
+  const operationCounts = { total: operations.length, entries: 0, exits: 0, paymentComplete: 0, pending: 0, review: 0, cancelled: 0 };
   const categoryCounts = new Map<string, number>(); const countryCounts = new Map<string, number>(); const groupCounts = new Map<string, number>();
   const movementCounts = new Map<string, number>(); const statusCounts = new Map<string, number>();
-  const borderCounts = new Map<string, { operations: number; cleared: number; review: number; minutes: number; timed: number }>();
-  const operatorCounts = new Map<string, { operations: number; cleared: number; review: number; decisions: number }>();
+  const borderCounts = new Map<string, { operations: number; paymentComplete: number; review: number; minutes: number; timed: number }>();
+  const operatorCounts = new Map<string, { operations: number; paymentComplete: number; review: number; decisions: number }>();
   const monthlyRevenue = new Map<string, Prisma.Decimal>();
   const revenueByBorder = new Map<string, Map<string, Prisma.Decimal>>();
   const revenueByCategory = new Map<string, Map<string, Prisma.Decimal>>();
@@ -127,17 +127,18 @@ export async function getReports(input: unknown, options: { includeAllDetails?: 
     dailyMovement.set(dayKey, daily);
     statusCounts.set(operation.status, (statusCounts.get(operation.status) ?? 0) + 1);
     if (operation.movementDirection === "ENTRY") operationCounts.entries += 1; else operationCounts.exits += 1;
-    if (operation.status === "CLEARED") operationCounts.cleared += 1;
-    if (["INITIATED", "VEHICLE_VERIFIED", "ASSESSED", "AWAITING_PAYMENT", "READY_FOR_CLEARANCE"].includes(operation.status)) operationCounts.pending += 1;
+    if (operation.status === "READY_FOR_CLEARANCE") operationCounts.paymentComplete += 1;
+    if (["INITIATED", "VEHICLE_VERIFIED", "ASSESSED", "AWAITING_PAYMENT"].includes(operation.status)) operationCounts.pending += 1;
     if (operation.status === "UNDER_REVIEW") operationCounts.review += 1;
     if (operation.status === "CANCELLED") operationCounts.cancelled += 1;
-    const border = borderCounts.get(operation.borderPost.name) ?? { operations: 0, cleared: 0, review: 0, minutes: 0, timed: 0 };
-    border.operations += 1; if (operation.status === "CLEARED") border.cleared += 1; if (operation.status === "UNDER_REVIEW") border.review += 1;
-    if (operation.status === "CLEARED" && operation.clearedAt) { border.minutes += (operation.clearedAt.getTime() - operation.createdAt.getTime()) / 60_000; border.timed += 1; }
+    const border = borderCounts.get(operation.borderPost.name) ?? { operations: 0, paymentComplete: 0, review: 0, minutes: 0, timed: 0 };
+    const paymentVerifiedAt = operation.assessment?.paymentAttempts.find((attempt) => attempt.status === "VERIFIED_PAID" && attempt.verificationStatus === "VERIFIED")?.verifiedAt;
+    border.operations += 1; if (operation.status === "READY_FOR_CLEARANCE") border.paymentComplete += 1; if (operation.status === "UNDER_REVIEW") border.review += 1;
+    if (operation.status === "READY_FOR_CLEARANCE" && paymentVerifiedAt) { border.minutes += (paymentVerifiedAt.getTime() - operation.createdAt.getTime()) / 60_000; border.timed += 1; }
     borderCounts.set(operation.borderPost.name, border);
-    const operator = operatorCounts.get(operation.operator.name) ?? { operations: 0, cleared: 0, review: 0, decisions: 0 };
-    operator.operations += 1; if (operation.status === "CLEARED") operator.cleared += 1; if (operation.status === "UNDER_REVIEW") operator.review += 1;
-    operator.decisions += operation.events.filter((event) => event.actorUserId === operation.operatorUserId && /REVIEW|CLEARANCE|CANCEL/i.test(event.eventType)).length;
+    const operator = operatorCounts.get(operation.operator.name) ?? { operations: 0, paymentComplete: 0, review: 0, decisions: 0 };
+    operator.operations += 1; if (operation.status === "READY_FOR_CLEARANCE") operator.paymentComplete += 1; if (operation.status === "UNDER_REVIEW") operator.review += 1;
+    operator.decisions += operation.events.filter((event) => event.actorUserId === operation.operatorUserId && /REVIEW|RELEASE|CANCEL/i.test(event.eventType)).length;
     operatorCounts.set(operation.operator.name, operator);
 
     const assessment = operation.assessment;
@@ -232,11 +233,11 @@ export async function getReports(input: unknown, options: { includeAllDetails?: 
   const reconciliationRows = payments.filter((row) => row.reconciliation !== "MATCHED");
   const previousDuration = range.to.getTime() - range.from.getTime();
   const previousFrom = new Date(range.from.getTime() - previousDuration);
-  const [previousOperations, previousEntries, previousExits, previousCleared, previousReview, previousRevenue, reconciliationIssueCount, duplicateSuccessGroups] = await Promise.all([
+  const [previousOperations, previousEntries, previousExits, previousPaymentComplete, previousReview, previousRevenue, reconciliationIssueCount, duplicateSuccessGroups] = await Promise.all([
     prisma.borderOperation.count({ where: { ...buildOperationDimensions(filters), createdAt: { gte: previousFrom, lt: range.from } } }),
     prisma.borderOperation.count({ where: { ...buildOperationDimensions(filters), movementDirection: "ENTRY", createdAt: { gte: previousFrom, lt: range.from } } }),
     prisma.borderOperation.count({ where: { ...buildOperationDimensions(filters), movementDirection: "EXIT", createdAt: { gte: previousFrom, lt: range.from } } }),
-    prisma.borderOperation.count({ where: { ...buildOperationDimensions(filters), status: "CLEARED", createdAt: { gte: previousFrom, lt: range.from } } }),
+    prisma.borderOperation.count({ where: { ...buildOperationDimensions(filters), status: "READY_FOR_CLEARANCE", createdAt: { gte: previousFrom, lt: range.from } } }),
     prisma.borderOperation.count({ where: { ...buildOperationDimensions(filters), status: "UNDER_REVIEW", createdAt: { gte: previousFrom, lt: range.from } } }),
     prisma.paymentAttempt.groupBy({ by: ["confirmedCurrency"], where: { paidAt: { gte: previousFrom, lt: range.from }, status: { in: paidStates }, verificationStatus: "VERIFIED", confirmedAmount: { not: null }, assessment: { is: { operation: { is: buildOperationDimensions({ ...filters, paymentStatus: undefined, paymentMethod: undefined }) } } } }, _sum: { confirmedAmount: true } }),
     prisma.paymentAttempt.count({ where: { AND: [paymentPeriodWhere, { reconciliationStatus: { in: ["NOT_RECONCILED", "DISCREPANCY", "REVIEW_REQUIRED"] } }] } }),
@@ -246,9 +247,9 @@ export async function getReports(input: unknown, options: { includeAllDetails?: 
   const settledAssessments = operations.filter((operation) => settledAssessmentOperationIds.has(operation.id)).length;
   const totals = {
     operations: operationCounts.total, entries: operationCounts.entries, exits: operationCounts.exits,
-    uniqueVehicles: uniqueCount(operations.map((operation) => operation.vehicleId)), cleared: operationCounts.cleared, pending: operationCounts.pending,
+    uniqueVehicles: uniqueCount(operations.map((operation) => operation.vehicleId)), paymentComplete: operationCounts.paymentComplete, pending: operationCounts.pending,
     review: operationCounts.review, cancelled: operationCounts.cancelled,
-    clearanceRate: operationCounts.total ? operationCounts.cleared / operationCounts.total * 100 : 0,
+    paymentCompletionRate: operationCounts.total ? operationCounts.paymentComplete / operationCounts.total * 100 : 0,
     averageProcessingMinutes: averageProcessingMinutes(operations),
     outstandingAssessments: pendingAssessmentRows.length,
     outstandingByCurrency: aggregateBalances(pendingAssessmentRows),
@@ -264,7 +265,7 @@ export async function getReports(input: unknown, options: { includeAllDetails?: 
     duplicateSuccessfulPayments: successfulAttemptDuplicates(duplicateSuccessGroups.map((item) => item._count._all)),
     reconciliationIssues: reconciliationIssueCount,
   };
-  const comparison = { operations: previousOperations, entries: previousEntries, exits: previousExits, cleared: previousCleared, review: previousReview, grossRevenue: previousRevenue.flatMap((item) => item.confirmedCurrency ? [{ currency: item.confirmedCurrency, amount: item._sum.confirmedAmount?.toString() ?? "0" }] : []) };
+  const comparison = { operations: previousOperations, entries: previousEntries, exits: previousExits, paymentComplete: previousPaymentComplete, review: previousReview, grossRevenue: previousRevenue.flatMap((item) => item.confirmedCurrency ? [{ currency: item.confirmedCurrency, amount: item._sum.confirmedAmount?.toString() ?? "0" }] : []) };
   return {
     filters, range: { ...range, generatedAt: new Date().toISOString() }, totals, comparison, collections,
     revenueTrend: collections.flatMap(({ currency }) => [...monthlyRevenue.entries()].filter(([key]) => key.startsWith(`${currency}|`)).map(([key, amount]) => ({ currency, month: key.slice(currency.length + 1), amount: amount.toString() }))),
@@ -311,9 +312,13 @@ async function findPaymentReportRows(where: Prisma.PaymentAttemptWhereInput, tak
 }
 
 function averageProcessingMinutes(operations: Awaited<ReturnType<typeof findAllOperations>>) {
-  const completed = operations.filter((item) => item.status === "CLEARED" && item.clearedAt);
+  const completed = operations.flatMap((item) => {
+    if (item.status !== "READY_FOR_CLEARANCE") return [];
+    const verifiedAt = item.assessment?.paymentAttempts.find((attempt) => attempt.status === "VERIFIED_PAID" && attempt.verificationStatus === "VERIFIED")?.verifiedAt;
+    return verifiedAt ? [{ createdAt: item.createdAt, verifiedAt }] : [];
+  });
   if (!completed.length) return null;
-  return completed.reduce((sum, item) => sum + ((item.clearedAt!.getTime() - item.createdAt.getTime()) / 60_000), 0) / completed.length;
+  return completed.reduce((sum, item) => sum + ((item.verifiedAt.getTime() - item.createdAt.getTime()) / 60_000), 0) / completed.length;
 }
 
 function aggregateBalances(rows: Array<{ currency: string; outstanding: string }>) {

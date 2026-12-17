@@ -12,6 +12,7 @@ export type OperatorOperation = {
     decision: string;
     currencyTotals: Record<string, unknown>;
     lines?: Array<{ taxTypeCode: string; amount: string; currency: string; ruleSnapshot?: Record<string, unknown> }>;
+    receipt?: { id: string; receiptNumber: string } | null;
   } | null;
   reviewReason?: string | null;
 };

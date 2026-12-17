@@ -1,5 +1,18 @@
 import { z } from "zod";
 
+const receiptDate = z.union([z.literal(""), z.iso.date()]).optional().transform((value) => value || undefined);
+
+export const operatorReceiptListQuerySchema = z.object({
+  q: z.string().trim().max(100).default(""),
+  from: receiptDate,
+  to: receiptDate,
+  page: z.coerce.number().int().min(1).max(100_000).default(1),
+}).superRefine((value, context) => {
+  if (value.from && value.to && value.to < value.from) {
+    context.addIssue({ code: "custom", path: ["to"], message: "End date must not come before the start date." });
+  }
+});
+
 export const initiatePaymentSchema = z.object({
   assessmentId: z.uuid(),
   idempotencyKey: z.string().trim().min(8).max(100),

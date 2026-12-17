@@ -11,6 +11,7 @@ import { CountrySelect } from "@/components/operator/country-select";
 import { countryOptions } from "@/lib/countries";
 import { Frame, FrameHeader, FramePanel, FrameTitle } from "@/components/reui/frame";
 import { OperatorPageContent } from "@/components/operator/operator-page-content";
+import { useOperatorPageHeading } from "../operator-page-heading";
 import { OperationProgress } from "@/components/operator/operation-progress";
 import NewOperationWorkflow from "@/app/operator/operations/new/workflow";
 import { useReadPlate } from "@/features/operator/ocr/hooks/use-read-plate";
@@ -21,7 +22,7 @@ const maxImageBytes = 8 * 1024 * 1024;
 const allowedImageTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
 type CameraOption = { deviceId: string; label: string };
 type CameraCapabilities = MediaTrackCapabilities & { zoom?: { min: number; max: number; step?: number }; torch?: boolean; focusMode?: string[] };
-export default function VehicleScanWorkspace({ embedded = false, onOperationStarted, onOperationUpdated, currentStep, onWorkflowStepChange }: { embedded?: boolean; onOperationStarted?: () => void; onOperationUpdated?: () => void; currentStep?: number; onWorkflowStepChange?: (step: number) => void }) {
+export default function VehicleScanWorkspace({ scope, embedded = false, onOperationStarted, onOperationUpdated, onOperationCompleted, currentStep, onWorkflowStepChange }: { scope: { userId: string; borderPostId: string }; embedded?: boolean; onOperationStarted?: () => void; onOperationUpdated?: () => void; onOperationCompleted?: () => void; currentStep?: number; onWorkflowStepChange?: (step: number) => void }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const operationBlockRef = useRef<HTMLElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -49,7 +50,7 @@ export default function VehicleScanWorkspace({ embedded = false, onOperationStar
   const readPlateMutation = useReadPlate();
   const busy = readPlateMutation.isPending;
   const registryLookupEnabled = registryLookupRequested && /^[A-Za-z0-9\s-]{2,40}$/.test(plate.trim());
-  const registryLookup = useOperatorVehicles({ search: plate, exact: true }, { enabled: registryLookupEnabled });
+  const registryLookup = useOperatorVehicles(scope, { search: plate, exact: true }, { enabled: registryLookupEnabled });
   const registryMatches = registryLookup.data?.items ?? [];
   const matchedCountry = registryLookupEnabled && registryLookup.isSuccess && registryMatches.length === 1 ? registryMatches[0]!.issuingCountry : "";
   const resolvedCountry = country || matchedCountry;
@@ -211,13 +212,13 @@ export default function VehicleScanWorkspace({ embedded = false, onOperationStar
 
   const canContinue = /^[A-Za-z0-9\s-]{2,40}$/.test(plate.trim()) && countryOptions.some((item) => item.code === resolvedCountry);
   const cameraLabel = cameraOptions.length > 1;
+  useOperatorPageHeading(!embedded ? {
+    title: detailsConfirmed ? "Vehicle operation" : "Identify vehicle",
+    description: detailsConfirmed ? "Follow the steps to verify this vehicle and assess its crossing." : "Scan the plate or enter it manually.",
+  } : null);
   return (
     <OperatorPageContent className={embedded ? "gap-4" : "flex-1"}>
       {!embedded ? <>
-        <header className="flex flex-col gap-1">
-          <h1 className="text-2xl font-semibold tracking-tight text-foreground">{detailsConfirmed ? "Vehicle operation" : "Identify vehicle"}</h1>
-          <p className="text-sm text-muted-foreground">{detailsConfirmed ? "Follow the steps to verify this vehicle and assess its crossing." : "Scan the plate or enter it manually."}</p>
-        </header>
         <OperationProgress currentStep={workflowStep} />
       </> : null}
 
@@ -284,7 +285,7 @@ export default function VehicleScanWorkspace({ embedded = false, onOperationStar
       </Dialog>
 
       {workflowMounted ? <section aria-label="Vehicle registry and operation" className="scroll-mt-4" hidden={!detailsConfirmed} ref={operationBlockRef}>
-        <NewOperationWorkflow embedded initialPlate={plate} initialCountry={resolvedCountry} initialIdentification={source} initialOcrReceipt={source === "OCR" ? candidates[selectedCandidate]?.receipt ?? "" : ""} initialVehicle={countryMatch ?? undefined} key={`${plate}-${resolvedCountry}-${source}`} onBackToIdentify={() => { setDetailsConfirmed(false); setWorkflowStep(0); setDetailsDialogOpen(true); }} onOperationStarted={() => { setWorkflowStep(3); onOperationStarted?.(); }} onOperationUpdated={onOperationUpdated} onProgressChange={setWorkflowStep} />
+        <NewOperationWorkflow scope={scope} embedded initialPlate={plate} initialCountry={resolvedCountry} initialIdentification={source} initialOcrReceipt={source === "OCR" ? candidates[selectedCandidate]?.receipt ?? "" : ""} initialVehicle={countryMatch ?? undefined} key={`${plate}-${resolvedCountry}-${source}`} onBackToIdentify={() => { setDetailsConfirmed(false); setWorkflowStep(0); setDetailsDialogOpen(true); }} onOperationStarted={() => { setWorkflowStep(3); onOperationStarted?.(); }} onOperationUpdated={onOperationUpdated} onOperationCompleted={onOperationCompleted} onProgressChange={setWorkflowStep} />
       </section> : null}
     </OperatorPageContent>
   );

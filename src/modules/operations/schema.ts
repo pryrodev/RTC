@@ -5,7 +5,7 @@ const plate = z.string().trim().toUpperCase().regex(/^[A-Z0-9\s-]{2,40}$/).trans
 const safeKey = z.string().trim().min(8).max(100).regex(/^[A-Za-z0-9:_-]+$/);
 
 export const operationStatusSchema = z.enum([
-  "INITIATED", "VEHICLE_VERIFIED", "ASSESSED", "AWAITING_PAYMENT", "UNDER_REVIEW", "READY_FOR_CLEARANCE", "CLEARED", "CANCELLED",
+  "INITIATED", "VEHICLE_VERIFIED", "ASSESSED", "AWAITING_PAYMENT", "UNDER_REVIEW", "READY_FOR_CLEARANCE", "RTC_RELEASED", "CLEARED", "CANCELLED",
 ]);
 export const paymentStatusFilterSchema = z.enum(["all", "NO_ATTEMPTS", "CREATED", "PENDING", "VERIFIED_PAID", "FAILED", "EXPIRED", "REVIEW_REQUIRED", "REVERSED", "REFUNDED"]);
 
@@ -35,6 +35,13 @@ export const assessOperationSchema = z.object({
 export const updateOperationMovementSchema = z.object({ movementDirection: z.enum(["ENTRY", "EXIT"]) });
 export const operationReasonSchema = z.object({ reason: z.string().trim().min(5).max(2000) });
 export const operatorVehicleSearchSchema = z.object({ search: z.string().trim().max(100).default(""), issuingCountry: country.optional(), exact: z.enum(["true"]).optional(), page: z.coerce.number().int().min(1).default(1) }).refine((value) => value.exact !== "true" || value.search.length > 0, { message: "Enter a plate for an exact vehicle lookup.", path: ["search"] });
+export const operatorOperationListQuerySchema = z.object({
+  search: z.string().trim().max(64).default(""),
+  limit: z.enum(["5", "50"]).default("50").transform(Number),
+}).refine((value) => value.search.length === 0 || value.search.length >= 2, {
+  message: "Search must contain at least 2 characters.",
+  path: ["search"],
+});
 export const registerOperatorVehicleSchema = z.object({
   normalizedPlate: plate, issuingCountry: country, categoryId: z.uuid(),
   grossWeight: z.string().trim().regex(/^(?:0|[1-9]\d{0,8})(?:\.\d{1,3})?$/).optional().or(z.literal("")),

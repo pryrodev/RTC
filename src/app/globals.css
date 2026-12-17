@@ -97,6 +97,10 @@ textarea {
   font: inherit;
 }
 
+:is(button, [role="button"], [data-slot="button"]) {
+  font-size: 13px !important;
+}
+
 :is(button, a, [role="menuitem"], [role="option"], [role="tab"], [data-slot="command-item"]):has(> svg) {
   column-gap: 0.5rem;
 }

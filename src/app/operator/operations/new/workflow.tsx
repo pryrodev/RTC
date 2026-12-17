@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
+import Link from "next/link";
 import { ArrowLeft, ArrowRight, CarFront, CheckCircle2, CircleAlert, LoaderCircle, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -11,6 +12,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Frame, FrameHeader, FramePanel, FrameTitle } from "@/components/reui/frame";
 import { Badge } from "@/components/reui/badge";
 import { OperatorPageContent } from "@/components/operator/operator-page-content";
+import { useOperatorPageHeading } from "@/app/operator/operator-page-heading";
 import { CountrySelect } from "@/components/operator/country-select";
 import { countryOptions } from "@/lib/countries";
 import { notifyError, notifyInfo, notifySuccess, notifyWarning } from "@/lib/notifications";
@@ -37,7 +39,7 @@ function operationStatusLabel(status: string) {
     INITIATED: "Awaiting vehicle check",
     VEHICLE_VERIFIED: "Vehicle verified",
     AWAITING_PAYMENT: "Awaiting payment",
-    READY_FOR_CLEARANCE: "Ready for clearance",
+    READY_FOR_CLEARANCE: "Payment complete",
     UNDER_REVIEW: "Needs review",
     CANCELLED: "Cancelled",
     CLEARED: "Cleared",
@@ -49,12 +51,15 @@ function operationStageTitle(status: string) {
   if (status === "INITIATED") return "Confirm vehicle";
   if (status === "VEHICLE_VERIFIED") return "Assess vehicle";
   if (status === "AWAITING_PAYMENT") return "Payment";
-  if (status === "READY_FOR_CLEARANCE") return "Ready for clearance";
+  if (status === "READY_FOR_CLEARANCE") return "Payment complete";
+  if (status === "RTC_RELEASED") return "Legacy release record";
+  if (status === "CLEARED") return "Operation cleared";
   if (status === "UNDER_REVIEW") return "Review required";
   return "Vehicle operation";
 }
 
-function assessmentOutcomeLabel(decision: string) {
+function assessmentOutcomeLabel(decision: string, operationStatus?: string) {
+  if (decision === "APPLICABLE" && operationStatus === "READY_FOR_CLEARANCE") return "Payment complete";
   const labels: Record<string, string> = {
     APPLICABLE: "Payment required",
     EXEMPT: "Exemption requires review",
@@ -65,7 +70,7 @@ function assessmentOutcomeLabel(decision: string) {
   return labels[decision] ?? decision.replaceAll("_", " ").toLowerCase().replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
 
-export default function NewOperationWorkflow({ initialPlate = "", initialCountry = "", initialVehicle, initialOperation, initialIdentification = "MANUAL", initialOcrReceipt = "", embedded = false, onOperationStarted, onOperationUpdated, onProgressChange, onBackToIdentify }: { initialPlate?: string; initialCountry?: string; initialVehicle?: OperatorVehicle; initialOperation?: OperatorOperation; initialIdentification?: "OCR" | "MANUAL"; initialOcrReceipt?: string; embedded?: boolean; onOperationStarted?: () => void; onOperationUpdated?: () => void; onProgressChange?: (step: number) => void; onBackToIdentify?: () => void }) {
+export default function NewOperationWorkflow({ scope, initialPlate = "", initialCountry = "", initialVehicle, initialOperation, initialIdentification = "MANUAL", initialOcrReceipt = "", embedded = false, onOperationStarted, onOperationUpdated, onOperationCompleted, onProgressChange, onBackToIdentify }: { scope: { userId: string; borderPostId: string }; initialPlate?: string; initialCountry?: string; initialVehicle?: OperatorVehicle; initialOperation?: OperatorOperation; initialIdentification?: "OCR" | "MANUAL"; initialOcrReceipt?: string; embedded?: boolean; onOperationStarted?: () => void; onOperationUpdated?: () => void; onOperationCompleted?: () => void; onProgressChange?: (step: number) => void; onBackToIdentify?: () => void }) {
   const prefilledPlate = initialPlate.trim().toUpperCase(); const prefilledCountry = initialCountry.trim().toUpperCase();
   const [search, setSearch] = useState(prefilledPlate); const [debouncedSearch, setDebouncedSearch] = useState(prefilledPlate); const [vehicleId, setVehicleId] = useState(initialVehicle?.id ?? ""); const [movementDirection, setMovementDirection] = useState<"ENTRY" | "EXIT">(initialOperation?.movementDirection ?? "ENTRY");
   const [operation, setOperation] = useState<OperatorOperation | null>(initialOperation ?? null);
@@ -73,7 +78,7 @@ export default function NewOperationWorkflow({ initialPlate = "", initialCountry
   const [pickerOpen, setPickerOpen] = useState(false); const [registerOpen, setRegisterOpen] = useState(false); const [startOpen, setStartOpen] = useState(false); const [editingMovement, setEditingMovement] = useState(false); const [movementReadOnly, setMovementReadOnly] = useState(false); const [viewingMovement, setViewingMovement] = useState(false); const [viewingAssessment, setViewingAssessment] = useState(false);
   const [error, setError] = useState("");
   const exactPlateLookup = Boolean(prefilledPlate) && search === prefilledPlate && debouncedSearch === prefilledPlate;
-  const vehicleQuery = useOperatorVehicles({ search: debouncedSearch, ...(prefilledCountry ? { issuingCountry: prefilledCountry } : {}), ...(exactPlateLookup ? { exact: true } : {}) }, { enabled: !initialVehicle || pickerOpen || registerOpen });
+  const vehicleQuery = useOperatorVehicles(scope, { search: debouncedSearch, ...(prefilledCountry ? { issuingCountry: prefilledCountry } : {}), ...(exactPlateLookup ? { exact: true } : {}) }, { enabled: !initialVehicle || pickerOpen || registerOpen });
   const vehicles: OperatorVehicle[] = vehicleQuery.data?.items ?? [];
   const categories: OperatorCategory[] = vehicleQuery.data?.categories ?? [];
   const loadingVehicles = vehicleQuery.isPending || vehicleQuery.isFetching;
@@ -82,6 +87,14 @@ export default function NewOperationWorkflow({ initialPlate = "", initialCountry
   const updateMovementMutation = useUpdateOperatorOperationMovement();
   const assessOperationMutation = useAssessOperatorOperation();
   const busy = createOperationMutation.isPending || updateMovementMutation.isPending || assessOperationMutation.isPending;
+  useOperatorPageHeading(!embedded ? operation?.status === "READY_FOR_CLEARANCE"
+    ? { title: "Payment complete", description: "Payment was verified and the receipt issued. RTC fee collection is complete." }
+    : operation?.status === "RTC_RELEASED"
+      ? { title: "Legacy release record", description: "This operation has a prior RTC release record." }
+      : operation
+        ? { title: "Resume operation", description: "Continue this saved operation from its current stage." }
+        : { title: "Start a border operation", description: "Identify the vehicle, match its registry record, then record entry or exit." }
+    : null);
 
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedSearch(search), 150);
@@ -151,16 +164,14 @@ export default function NewOperationWorkflow({ initialPlate = "", initialCountry
   function returnToCurrentStage() {
     setViewingMovement(false);
     setViewingAssessment(false);
-    onProgressChange?.(operation?.status === "AWAITING_PAYMENT" || operation?.status === "READY_FOR_CLEARANCE" ? 4 : 3);
-  }
-  function returnToAssessment() {
-    setViewingAssessment(true);
-    onProgressChange?.(3);
+    onProgressChange?.(operation?.status === "READY_FOR_CLEARANCE" || operation?.status === "AWAITING_PAYMENT" ? 4 : 3);
   }
   function paymentVerified(status: string) {
     setOperation((current) => current ? { ...current, status } : current);
-    onProgressChange?.(6);
+    onProgressChange?.(4);
     onOperationUpdated?.();
+    notifySuccess("Payment verified. RTC fee collection is complete.");
+    onOperationCompleted?.();
   }
   const exactMatches = exactPlateLookup
     ? vehicles.filter((vehicle) => normalizePlate(vehicle.normalizedPlate) === normalizePlate(prefilledPlate) && (!prefilledCountry || vehicle.issuingCountry === prefilledCountry))
@@ -172,10 +183,9 @@ export default function NewOperationWorkflow({ initialPlate = "", initialCountry
   const activeVehicle = Boolean(selectedVehicle?.category.active && selectedVehicle.category.group.active);
 
   return <OperatorPageContent className={`${embedded ? "gap-4" : "flex-1"} [&_.text-sm]:text-[13px] [&_.text-2xl]:text-xl [&_svg]:size-4`}>
-    {!embedded ? <header className="flex flex-col gap-1"><h2 className="text-2xl font-semibold tracking-tight text-foreground">{initialOperation ? "Resume operation" : "Start a border operation"}</h2><p className="text-sm text-muted-foreground">{initialOperation ? "Continue this saved operation from its current stage." : "Identify the vehicle, match its registry record, then record entry or exit."}</p></header> : null}
     {error || vehicleQuery.isError ? <div className="flex flex-wrap items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm leading-5 text-foreground" role="alert"><CircleAlert aria-hidden="true" className="size-[1lh] shrink-0 text-destructive" /><span>{error || vehicleQuery.error?.message}</span>{vehicleQuery.isError ? <Button onClick={() => void vehicleQuery.refetch()} size="sm" type="button" variant="outline">Retry search</Button> : null}</div> : null}
 
-    <Frame spacing="sm"><FrameHeader className="flex-row items-center justify-between gap-3"><FrameTitle>{operation ? viewingMovement ? "Movement recorded" : viewingAssessment || operation.status === "UNDER_REVIEW" ? "Assess vehicle" : operationStageTitle(operation.status) : selectedVehicle ? "Vehicle matched" : "Find vehicle"}</FrameTitle>{operation ? <div className="flex flex-wrap items-center justify-end gap-2"><Badge variant="primary-light">{operation.movementDirection === "ENTRY" ? "Entry" : "Exit"}</Badge><Badge variant={operation.status === "UNDER_REVIEW" ? "warning-light" : operation.status === "CLEARED" || operation.status === "VEHICLE_VERIFIED" || operation.status === "READY_FOR_CLEARANCE" ? "success-light" : operation.status === "CANCELLED" ? "destructive-light" : "info-light"}>{operationStatusLabel(operation.status)}</Badge></div> : null}</FrameHeader><FramePanel aria-live="polite" className="flex flex-col gap-3">
+    <Frame spacing="sm"><FrameHeader className="flex-row items-center justify-between gap-3"><FrameTitle>{operation ? viewingMovement ? "Movement recorded" : viewingAssessment || operation.status === "UNDER_REVIEW" ? "Assess vehicle" : operation.status === "READY_FOR_CLEARANCE" ? "Collection summary" : operationStageTitle(operation.status) : selectedVehicle ? "Vehicle matched" : "Find vehicle"}</FrameTitle>{operation ? <div className="flex flex-wrap items-center justify-end gap-2"><Badge variant="primary-light">{operation.movementDirection === "ENTRY" ? "Entry" : "Exit"}</Badge><Badge variant={operation.status === "UNDER_REVIEW" ? "warning-light" : operation.status === "CLEARED" || operation.status === "RTC_RELEASED" || operation.status === "VEHICLE_VERIFIED" || operation.status === "READY_FOR_CLEARANCE" ? "success-light" : operation.status === "CANCELLED" ? "destructive-light" : "info-light"}>{operationStatusLabel(operation.status)}</Badge></div> : null}</FrameHeader><FramePanel aria-live="polite" className="flex flex-col gap-3">
       {selectedVehicle ? <div className="flex flex-wrap items-start justify-between gap-3"><div className="flex items-start gap-3"><span className="flex size-9 items-center justify-center rounded-md bg-muted text-primary"><CarFront aria-hidden="true" className="size-5" /></span><div className="flex flex-col gap-1"><p className="font-mono text-sm font-semibold text-foreground">{selectedVehicle.normalizedPlate} <span className="font-sans text-xs text-muted-foreground">{countryLabel(selectedVehicle.issuingCountry)} ({selectedVehicle.issuingCountry})</span></p><p className="text-xs text-muted-foreground">{selectedVehicle.category.group.name} · {selectedVehicle.category.name}</p><div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">{selectedVehicle.grossWeight ? <span>Gross weight: {selectedVehicle.grossWeight} t</span> : null}{selectedVehicle.axleCount ? <span>Axles: {selectedVehicle.axleCount}</span> : null}{selectedVehicle.seatingCapacity ? <span>Seats: {selectedVehicle.seatingCapacity}</span> : null}{selectedVehicle.vehicleUsage ? <span>Usage: {selectedVehicle.vehicleUsage}</span> : null}{selectedVehicle.trailerConfiguration ? <span>Trailer: {selectedVehicle.trailerConfiguration}</span> : null}</div></div></div><p className="text-xs text-muted-foreground">{activeVehicle ? "Active classification" : "Inactive classification"}</p></div> : loadingVehicles && prefilledPlate ? <p className="text-sm text-muted-foreground" role="status">Looking up {prefilledPlate} in the vehicle registry…</p> : ambiguousExactMatches ? <div className="flex flex-col gap-2" role="group" aria-label="Registered vehicles matching this plate"><p className="text-sm text-muted-foreground">Several registered vehicles use this plate. Choose the country record.</p><div className="flex flex-wrap gap-2">{exactMatches.map((vehicle) => <Button aria-pressed={vehicleId === vehicle.id} key={vehicle.id} onClick={() => setVehicleId(vehicle.id)} size="sm" type="button" variant={vehicleId === vehicle.id ? "secondary" : "outline"}>{countryLabel(vehicle.issuingCountry)} ({vehicle.issuingCountry})</Button>)}</div></div> : exactLookupComplete && exactMatches.length === 0 ? <p className="text-sm text-muted-foreground">No registry record matches {prefilledPlate}. Add its country to register it.</p> : prefilledPlate && vehicleQuery.isError ? <p className="text-sm text-muted-foreground" role="status">Registry lookup is unavailable. Retry before continuing.</p> : <p className="text-sm text-muted-foreground">No vehicle selected.</p>}
       {!operation && selectedVehicle?.operations.length ? <p className="text-xs text-muted-foreground">Recent border operation: {selectedVehicle.operations[0]?.reference} · {selectedVehicle.operations[0]?.status.replaceAll("_", " ").toLowerCase()}</p> : null}
       {selectedVehicle && !activeVehicle ? <p className="text-sm text-muted-foreground">This vehicle’s category is inactive. Choose an active vehicle to continue.</p> : null}
@@ -196,14 +206,14 @@ export default function NewOperationWorkflow({ initialPlate = "", initialCountry
         {operation.status === "VEHICLE_VERIFIED" ? <div className="flex flex-col gap-2"><p className="text-sm text-muted-foreground">{operation.assessment ? "An assessment is already recorded. Continue to load its result." : "Vehicle details match. Calculate the assessment using approved rules."}</p><div className="flex flex-wrap gap-2"><Button onClick={returnToMovement} size="sm" type="button" variant="outline"><ArrowLeft />Back</Button><Button className="border-sky-500 bg-sky-500 text-white hover:bg-sky-600" disabled={busy} onClick={() => void assess()} size="sm">{busy ? <LoaderCircle className="animate-spin" /> : null}{operation.assessment ? "Continue" : "Calculate assessment"}</Button></div></div> : null}
         {operation.assessment ? <section aria-label="Tax assessment" className="flex flex-col gap-3">
           <div className="flex flex-wrap items-end justify-between gap-3">
-            <p className="text-sm font-semibold text-foreground">{assessmentOutcomeLabel(operation.assessment.decision)}</p>
+             <p className="text-sm font-semibold text-foreground">{assessmentOutcomeLabel(operation.assessment.decision, operation.status)}</p>
             <div className="flex flex-wrap gap-2">
               {Object.entries(operation.assessment.currencyTotals).map(([currency, amount]) => <span className="text-sm font-semibold tabular-nums text-foreground" key={currency}>{currency} {String(amount)}</span>)}
             </div>
           </div>
         </section> : null}
         {operation.status === "AWAITING_PAYMENT" && operation.assessment?.decision === "APPLICABLE" ? viewingAssessment ? <div className="flex flex-col-reverse gap-2 border-t border-border pt-3 sm:flex-row sm:items-center sm:justify-between"><Button className="w-full sm:w-auto" onClick={returnToMovement} size="sm" type="button" variant="outline"><ArrowLeft />Back to movement</Button><Button className="w-full sm:w-auto" onClick={returnToCurrentStage} size="sm" type="button">Continue to payment<ArrowRight /></Button></div> : <PaymentCheckout assessmentId={operation.assessment.id} onBack={returnToMovement} onPaymentVerified={paymentVerified} /> : null}
-        {operation.status === "READY_FOR_CLEARANCE" ? viewingAssessment ? <div className="flex flex-wrap gap-2"><Button onClick={returnToMovement} size="sm" type="button" variant="outline"><ArrowLeft />Back</Button><Button onClick={returnToCurrentStage} size="sm" type="button">Continue<ArrowRight /></Button></div> : <div className="flex flex-col items-start gap-2"><p className="text-sm text-foreground">Payment verified. The operation is ready for the separate authorized clearance process; payment does not clear the vehicle.</p><Button onClick={returnToAssessment} size="sm" type="button" variant="outline"><ArrowLeft />Back</Button></div> : null}
+        {operation.status === "READY_FOR_CLEARANCE" ? <div className="flex flex-col gap-3 pt-1 sm:flex-row sm:items-center sm:justify-between"><p className="text-sm leading-5 text-muted-foreground">Payment verified and receipt issued. RTC fee collection is complete.</p><div className="flex flex-col gap-2 sm:flex-row sm:items-center">{operation.assessment?.receipt ? <Button className="w-full sm:w-auto" nativeButton={false} render={<a href={`/api/operator/receipts/${operation.assessment.receipt.id}`} target="_blank" rel="noopener noreferrer" />} size="sm">Print receipt</Button> : null}<Button className="w-full sm:w-auto" nativeButton={false} render={<Link href="/operator" />} size="sm" variant="outline"><ArrowLeft />Back to overview</Button></div></div> : null}
         {operation.status === "UNDER_REVIEW" ? <div className="flex flex-col items-start gap-2"><p className="text-sm text-foreground">This operation needs review. {operation.reviewReason ?? "An approved rule or complete information was unavailable."}</p><div className="flex flex-wrap gap-2">{operation.assessment?.decision === "NO_MATCH" ? <Button disabled={busy} onClick={() => void assess()} size="sm" type="button">{busy ? <LoaderCircle className="animate-spin" /> : null}Retry assessment</Button> : null}<Button onClick={returnToMovement} size="sm" type="button" variant="outline"><ArrowLeft />Back</Button></div></div> : null}
       </div> : null}
     </FramePanel></Frame>

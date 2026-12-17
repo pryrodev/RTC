@@ -1,5 +1,6 @@
 ﻿import "server-only";
 
+import { cache } from "react";
 import { cookies, headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { DeviceStatus, StaffRole } from "@/generated/postgresql/client";
@@ -53,7 +54,7 @@ export async function requireBorderOperator() {
   return context;
 }
 
-export async function getBorderOperatorLayoutContext() {
+export const getBorderOperatorLayoutContext = cache(async function getBorderOperatorLayoutContext() {
   const context = await getActiveStaffProfile();
   if (context.profile.role !== StaffRole.BORDER_OPERATOR) notFound();
 
@@ -87,7 +88,7 @@ export async function getBorderOperatorLayoutContext() {
   if (!activeAssignment?.active) return { ...context, device: null, borderPost: null };
 
   return { ...context, device, borderPost: device.borderPost };
-}
+});
 
 export async function setDeviceCredentialCookie(credential: string) {
   const cookieStore = await cookies();

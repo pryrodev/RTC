@@ -3,7 +3,7 @@ const steps = ["Identify", "Match", "Movement", "Assess", "Payment"] as const;
 export function OperationProgress({ currentStep }: { currentStep: number }) {
   return (
     <nav aria-label="Operation progress">
-      <ol className="grid grid-cols-5 gap-2">
+      <ol className="grid grid-cols-3 gap-2 sm:grid-cols-5">
         {steps.map((step, index) => {
           const complete = index < currentStep;
           const current = index === currentStep;

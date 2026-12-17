@@ -2,8 +2,11 @@
 
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import PasswordInput from "./password-input";
+import { Button } from "@/components/ui/button";
+import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
 import { authClient } from "@/lib/auth-client";
+import PasswordInput from "./password-input";
 
 export default function LoginForm() {
   const router = useRouter();
@@ -57,41 +60,30 @@ export default function LoginForm() {
   }
 
   return (
-    <form className="space-y-4" onSubmit={handleSubmit}>
-      <div>
-        <label htmlFor="email" className="sr-only">Work email</label>
-        <input
-          autoComplete="username"
-          className="h-11 w-full rounded-full border border-transparent bg-[#c8e6f2] px-6 text-center text-xs text-slate-800 outline-none transition placeholder:text-muted-foreground focus:border-ring/50 focus:bg-white focus:ring-4 focus:ring-ring/15 lg:h-[46px]"
-          id="email"
-          name="email"
-          placeholder="Email..........."
-          required
-          type="email"
-        />
-      </div>
-      <div>
-        <label htmlFor="password" className="sr-only">Password</label>
-        <PasswordInput />
-      </div>
-
-      <p className="pt-0.5 text-center text-[10px] text-slate-700">
-        Need password help? Contact your administrator.
-      </p>
-
-      {errorMessage ? (
-        <p className="text-center text-xs leading-5 text-red-700" role="alert">
-          {errorMessage}
-        </p>
-      ) : null}
-
-      <button
-        className="mx-auto flex h-9 min-w-[130px] items-center justify-center rounded-full bg-primary px-8 text-[10px] font-semibold uppercase tracking-wide text-primary-foreground shadow-[0_6px_14px_-6px_rgba(102,186,227,0.9)] transition hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-90"
-        disabled={isSubmitting}
-        type="submit"
-      >
-        {isSubmitting ? "Signing in…" : "Log in"}
-      </button>
+    <form className="w-full" onSubmit={handleSubmit}>
+      <FieldGroup className="gap-4">
+        <Field>
+          <FieldLabel htmlFor="email">Work email</FieldLabel>
+          <Input
+            autoComplete="username"
+            id="email"
+            name="email"
+            placeholder="name@example.com"
+            required
+            type="email"
+          />
+        </Field>
+        <Field>
+          <FieldLabel htmlFor="password">Password</FieldLabel>
+          <PasswordInput />
+        </Field>
+        {errorMessage ? <p className="text-sm text-destructive" role="alert">{errorMessage}</p> : null}
+        <Field>
+          <Button className="w-full" disabled={isSubmitting} size="lg" type="submit">
+            {isSubmitting ? "Signing in…" : "Log in"}
+          </Button>
+        </Field>
+      </FieldGroup>
     </form>
   );
 }

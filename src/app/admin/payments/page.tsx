@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Download, Search } from "lucide-react";
+import { Banknote, CircleAlert, CircleCheck, Download, ReceiptText, Search } from "lucide-react";
 import { requireCentralAdmin } from "@/modules/auth/access-control";
 import { listAdminPayments } from "@/modules/payments/admin-service";
 import { Button } from "@/components/ui/button";
@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Frame, FrameDescription, FrameHeader, FramePanel, FrameTitle } from "@/components/reui/frame";
+import { StatCard, StatCardGroup } from "@/components/reui/stat-card";
 import PaymentLedgerGrid, { type PaymentLedgerRow } from "./payment-ledger-grid";
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
@@ -101,22 +102,41 @@ export default async function AdminPaymentsPage({ searchParams }: { searchParams
         </Button>
       </header>
 
-      <section aria-label="Payment summary" className="flex flex-wrap items-baseline gap-x-6 gap-y-2 border-b border-border pb-4">
-        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-          <span className="text-sm font-medium text-foreground">Verified</span>
-          <span className="text-sm tabular-nums text-muted-foreground">
-            {data.summary.revenue.length
-              ? `${data.summary.successful.toLocaleString()} payments · ${data.summary.revenue.map((item) => money(item.amount, item.currency)).join(" · ")}`
-              : "No verified payments"}
-          </span>
-          <span className="text-xs text-muted-foreground">in matching records</span>
-        </div>
-        {data.summary.discrepancies > 0 ? (
-          <p className="text-sm text-muted-foreground">
-            <span className="font-medium text-foreground">{data.summary.discrepancies.toLocaleString()}</span> need reconciliation review
-          </p>
-        ) : null}
-      </section>
+      <StatCardGroup>
+        <StatCard
+          icon={ReceiptText}
+          label="Payment attempts"
+          value={data.total.toLocaleString()}
+          detail="Matching the current filters"
+        />
+        <StatCard
+          icon={CircleCheck}
+          label="Verified payments"
+          value={data.summary.successful.toLocaleString()}
+          detail="Confirmed by the payment provider"
+        />
+        <StatCard
+          icon={Banknote}
+          label="Verified collections"
+          value={data.summary.revenue.length > 1 ? (
+            <span className="flex flex-col gap-0.5">
+              {data.summary.revenue.map((item) => (
+                <span key={item.currency}>{money(item.amount, item.currency)}</span>
+              ))}
+            </span>
+          ) : data.summary.revenue.length === 1 ? (
+            money(data.summary.revenue[0].amount, data.summary.revenue[0].currency)
+          ) : "—"}
+          detail={data.summary.revenue.length ? "Amounts shown separately by currency" : "No verified collections in these records"}
+          valueClassName={data.summary.revenue.length > 1 ? "text-base font-semibold tabular-nums text-foreground" : undefined}
+        />
+        <StatCard
+          icon={CircleAlert}
+          label="Reconciliation review"
+          value={data.summary.discrepancies.toLocaleString()}
+          detail={data.summary.discrepancies ? "Mismatched or review-flagged records" : "No flagged records"}
+        />
+      </StatCardGroup>
 
       <Frame spacing="sm">
         <FrameHeader className="flex-row items-center justify-between">

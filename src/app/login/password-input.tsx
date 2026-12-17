@@ -2,33 +2,37 @@
 
 import { Eye, EyeOff } from "lucide-react";
 import { useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 
 export default function PasswordInput() {
   const [isVisible, setIsVisible] = useState(false);
 
   return (
     <div className="relative">
-      <input
+      <Input
         autoComplete="current-password"
-        className="h-11 w-full rounded-full border border-transparent bg-[#c8e6f2] px-6 pr-12 text-center text-xs text-slate-800 outline-none transition placeholder:text-muted-foreground focus:border-ring/50 focus:bg-white focus:ring-4 focus:ring-ring/15 lg:h-[46px]"
+        className="pr-11"
         id="password"
         name="password"
-        placeholder="Password..........."
+        required
         type={isVisible ? "text" : "password"}
       />
-      <button
+      <Button
         aria-label={isVisible ? "Hide password" : "Show password"}
         aria-pressed={isVisible}
-        className="absolute right-3 top-1/2 inline-flex size-8 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground transition hover:bg-white/75 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
+        className="absolute right-1 top-1/2 -translate-y-1/2"
         onClick={() => setIsVisible((visible) => !visible)}
+        size="icon-sm"
         type="button"
+        variant="ghost"
       >
         {isVisible ? (
-          <EyeOff aria-hidden="true" className="size-[17px]" />
+          <EyeOff aria-hidden="true" />
         ) : (
-          <Eye aria-hidden="true" className="size-[17px]" />
+          <Eye aria-hidden="true" />
         )}
-      </button>
+      </Button>
     </div>
   );
 }

@@ -90,12 +90,12 @@ export async function listOperations(input: unknown) {
   const orderBy: Prisma.BorderOperationOrderByWithRelationInput[] = filters.sort === "oldest"
     ? [{ createdAt: "asc" }, { id: "asc" }]
     : filters.sort === "reference" ? [{ reference: "asc" }] : [{ createdAt: "desc" }, { id: "desc" }];
-  const [items, total, entries, exits, cleared, awaitingPayment, underReview, borderPosts, operators, categories, groups, countries, currencies] = await Promise.all([
+  const [items, total, entries, exits, paymentComplete, awaitingPayment, underReview, borderPosts, operators, categories, groups, countries, currencies] = await Promise.all([
     prisma.borderOperation.findMany({ where, orderBy, skip: (filters.page - 1) * PAGE_SIZE, take: PAGE_SIZE, include: operationListInclude }),
     prisma.borderOperation.count({ where }),
     prisma.borderOperation.count({ where: { AND: [where, { movementDirection: "ENTRY" }] } }),
     prisma.borderOperation.count({ where: { AND: [where, { movementDirection: "EXIT" }] } }),
-    prisma.borderOperation.count({ where: { AND: [where, { status: "CLEARED" }] } }),
+    prisma.borderOperation.count({ where: { AND: [where, { status: "READY_FOR_CLEARANCE" }] } }),
     prisma.borderOperation.count({ where: { AND: [where, { status: "AWAITING_PAYMENT" }] } }),
     prisma.borderOperation.count({ where: { AND: [where, { status: "UNDER_REVIEW" }] } }),
     prisma.borderPost.findMany({ orderBy: { name: "asc" }, select: { id: true, code: true, name: true } }),
@@ -109,28 +109,42 @@ export async function listOperations(input: unknown) {
     items: items.map(serializeOperationListItem),
     filters: { borderPosts, operators, categories, groups, countries: countries.map((item) => item.issuingCountry), currencies },
     total,
-    summary: { total, entries, exits, cleared, awaitingPayment, underReview },
+    summary: { total, entries, exits, paymentComplete, awaitingPayment, underReview },
     page: filters.page, pageSize: PAGE_SIZE, pageCount: Math.max(1, Math.ceil(total / PAGE_SIZE)),
   };
 }
 
-export async function listOperatorOperations(actorUserId: string, borderPostId: string, limit: 5 | 50 = 50, search?: string) {
+function buildOperatorOperationWhere(actorUserId: string, borderPostId: string, search?: string): Prisma.BorderOperationWhereInput {
   const searchTerm = search?.trim().toUpperCase() ?? "";
   const plateTerm = searchTerm.replace(/[^A-Z0-9]/g, "");
+  return {
+    borderPostId,
+    operatorUserId: actorUserId,
+    ...(searchTerm ? { OR: [
+      { reference: { contains: searchTerm } },
+      ...(plateTerm.length >= 2 ? [{ vehicle: { normalizedPlate: { contains: plateTerm } } }] : []),
+    ] } : {}),
+  };
+}
+
+export async function listOperatorOperations(actorUserId: string, borderPostId: string, limit: 5 | 50 = 50, search?: string) {
   const items = await prisma.borderOperation.findMany({
-    where: {
-      borderPostId,
-      operatorUserId: actorUserId,
-      ...(searchTerm ? { OR: [
-        { reference: { contains: searchTerm } },
-        ...(plateTerm.length >= 2 ? [{ vehicle: { normalizedPlate: { contains: plateTerm } } }] : []),
-      ] } : {}),
-    },
+    where: buildOperatorOperationWhere(actorUserId, borderPostId, search),
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     take: limit,
     include: operationListInclude,
   });
   return items.map(serializeOperationListItem);
+}
+
+export async function getOperatorHistoryStats(actorUserId: string, borderPostId: string, search?: string) {
+  const where = buildOperatorOperationWhere(actorUserId, borderPostId, search);
+  const [total, awaitingPayment, needsReview] = await Promise.all([
+    prisma.borderOperation.count({ where }),
+    prisma.borderOperation.count({ where: { AND: [where, { status: "AWAITING_PAYMENT" }] } }),
+    prisma.borderOperation.count({ where: { AND: [where, { status: "UNDER_REVIEW" }] } }),
+  ]);
+  return { total, awaitingPayment, needsReview };
 }
 
 export async function getOperation(id: string) {
@@ -379,14 +393,14 @@ export async function assessOperation(id: string, input: unknown, actorUserId: s
     if (current.status === "VEHICLE_VERIFIED") {
       const assessed = await transition(tx, current, "ASSESSED", actorUserId, "TAX_ASSESSMENT_RECORDED", reason ?? "Server tax assessment recorded; payment verification is still required.", { assessedAt: new Date(), ...(reason ? { reviewReason: reason } : {}) });
       await (nextStatus === "AWAITING_PAYMENT"
-        ? transition(tx, assessed, nextStatus, actorUserId, "PAYMENT_VERIFICATION_REQUIRED", "Assessment is applicable. Authoritative payment verification is required before clearance.")
+        ? transition(tx, assessed, nextStatus, actorUserId, "PAYMENT_VERIFICATION_REQUIRED", "Assessment is applicable. Authoritative payment verification is required before the collection can be marked complete.")
         : transition(tx, assessed, nextStatus, actorUserId, "ASSESSMENT_REQUIRES_REVIEW", reason ?? "Tax assessment requires review.", { reviewReason: reason }));
       await audit(tx, actorUserId, borderPostId, id, "TAX_ASSESSMENT_RECORDED", reason ?? "Recorded the server-generated tax assessment.");
     }
     else if (current.status === "UNDER_REVIEW" && retryingNoMatch) {
       if (nextStatus === "AWAITING_PAYMENT") {
         const assessed = await transition(tx, current, "ASSESSED", actorUserId, "TAX_ASSESSMENT_RETRIED", "A revised assessment found an applicable approved rule.", { assessedAt: new Date(), reviewReason: null });
-        await transition(tx, assessed, "AWAITING_PAYMENT", actorUserId, "PAYMENT_VERIFICATION_REQUIRED", "The revised assessment is applicable. Authoritative payment verification is required before clearance.");
+        await transition(tx, assessed, "AWAITING_PAYMENT", actorUserId, "PAYMENT_VERIFICATION_REQUIRED", "The revised assessment is applicable. Authoritative payment verification is required before the collection can be marked complete.");
       } else {
         const changed = await tx.borderOperation.updateMany({ where: { id, borderPostId, status: "UNDER_REVIEW" }, data: { assessedAt: new Date(), reviewReason: reason } });
         if (changed.count !== 1) throw serviceError("The operation changed while its assessment was being retried.", "CONCURRENT_TRANSITION");
@@ -452,7 +466,7 @@ export async function cancelOperation(id: string, actorUserId: string, reason: s
       where: { id, ...(scope.borderPostId ? { borderPostId: scope.borderPostId } : {}) },
     });
     if (!operation) throw serviceError("Operation not found.", "NOT_FOUND");
-    if (operation.status === "CLEARED" || operation.status === "CANCELLED" || operation.status === "READY_FOR_CLEARANCE") throw serviceError("This operation cannot be cancelled in its current state.", "INVALID_TRANSITION");
+    if (operation.status === "CLEARED" || operation.status === "RTC_RELEASED" || operation.status === "CANCELLED" || operation.status === "READY_FOR_CLEARANCE") throw serviceError("This operation cannot be cancelled in its current state.", "INVALID_TRANSITION");
     if (!scope.admin && operation.operatorUserId !== actorUserId) throw serviceError("Only the creating operator may cancel this operation.", "FORBIDDEN");
     const latest = await getLatestVehicleMovement(tx, operation.vehicleId);
     if (latest?.id !== operation.id) {
@@ -591,6 +605,7 @@ function serializeOperationDetail(operation: Prisma.BorderOperationGetPayload<{ 
     verifiedAt: operation.verifiedAt?.toISOString() ?? null,
     assessedAt: operation.assessedAt?.toISOString() ?? null,
     clearedAt: operation.clearedAt?.toISOString() ?? null,
+    rtcReleasedAt: operation.rtcReleasedAt?.toISOString() ?? null,
     cancelledAt: operation.cancelledAt?.toISOString() ?? null,
     cancellationReason: operation.cancellationReason,
     reviewReason: operation.reviewReason,

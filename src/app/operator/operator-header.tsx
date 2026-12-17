@@ -1,31 +1,34 @@
 "use client";
 
 import { Menu as AccountMenu } from "@base-ui/react/menu";
-import { LogOut, Menu, ShieldCheck } from "lucide-react";
+import { LogOut, PanelLeft, ShieldCheck } from "lucide-react";
 import { Badge } from "@/components/reui/badge";
+import { Button } from "@/components/ui/button";
 import OperatorGlobalSearch from "@/components/operator/operator-global-search";
 import type { OperatorUser } from "./operator-shell-types";
 import { getInitials } from "./operator-navigation";
 
 export default function OperatorHeader({
   pageTitle,
+  pageDescription,
   user,
   hasAuthorizedDevice,
   isSigningOut,
-  onOpenNavigation,
+  onToggleNavigation,
   onSignOut,
 }: {
   pageTitle: string;
+  pageDescription?: string;
   user: OperatorUser;
   hasAuthorizedDevice: boolean;
   isSigningOut: boolean;
-  onOpenNavigation: () => void;
+  onToggleNavigation: () => void;
   onSignOut: () => void;
 }) {
-  return <header className="sticky top-0 z-30 flex h-10 shrink-0 items-center justify-between gap-2 border-b border-slate-200/80 bg-white/95 px-3 backdrop-blur sm:h-[72px] sm:gap-4 sm:px-6 lg:px-8">
+  return <header className={`sticky top-0 z-30 flex shrink-0 items-center justify-between gap-2 border-b border-slate-200/80 bg-white/95 px-3 backdrop-blur sm:gap-4 sm:px-6 lg:px-8 ${pageDescription ? "min-h-10 py-1.5 sm:min-h-[72px] sm:py-2" : "h-10 sm:h-[72px]"}`}>
     <div className="flex min-w-0 items-center gap-3">
-      <button aria-label="Open navigation menu" className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 text-slate-600 transition-colors hover:border-slate-300 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:hidden" onClick={onOpenNavigation} type="button"><Menu aria-hidden="true" className="size-[18px]" /></button>
-      <div className="min-w-0"><h1 className="truncate text-base font-semibold text-slate-900 sm:mt-0.5">{pageTitle}</h1></div>
+      <Button aria-label="Toggle navigation" className="shrink-0" onClick={onToggleNavigation} size="icon-lg" title="Toggle navigation" type="button" variant="ghost"><PanelLeft aria-hidden="true" /></Button>
+      <div className="min-w-0"><h1 className="truncate text-base font-semibold text-slate-900 sm:mt-0.5">{pageTitle}</h1>{pageDescription ? <p className="truncate text-xs text-slate-500">{pageDescription}</p> : null}</div>
     </div>
     <div className="flex shrink-0 items-center gap-3 sm:gap-5">
       <Badge className="hidden md:inline-flex" variant={hasAuthorizedDevice ? "success-light" : "warning-light"}>{hasAuthorizedDevice ? <ShieldCheck aria-hidden="true" /> : null}{hasAuthorizedDevice ? "Approved device" : "Device setup required"}</Badge>

@@ -9,6 +9,7 @@ import { Field, FieldError } from "@/components/ui/field";
 import { InputOTP, InputOTPGroup, InputOTPSeparator, InputOTPSlot } from "@/components/ui/input-otp";
 import { Frame, FramePanel } from "@/components/reui/frame";
 import { OperatorPageContent } from "@/components/operator/operator-page-content";
+import { useOperatorPageHeading } from "./operator-page-heading";
 import { notifySuccess } from "@/lib/notifications";
 import { useActivateDevice } from "@/features/operator/device-session/hooks/use-activate-device";
 import { DeviceRecoveryDialog } from "./device-recovery-dialog";
@@ -23,6 +24,7 @@ export default function DeviceActivationForm({ twoFactorEnabled }: { twoFactorEn
   const activationInProgress = useRef(false);
   const activationMutation = useActivateDevice();
   const isSubmitting = activationMutation.isPending;
+  useOperatorPageHeading({ title: "Activate this device", description: "Enter the six-digit code from your administrator." });
 
   function handleDialogOpenChange(nextOpen: boolean) {
     setOpen(nextOpen);
@@ -55,12 +57,10 @@ export default function DeviceActivationForm({ twoFactorEnabled }: { twoFactorEn
   return <OperatorPageContent className="flex-1 justify-center">
     <Frame className="mx-auto w-full max-w-xl" spacing="default">
       <FramePanel className="flex flex-col gap-4">
-        <div className="flex flex-col gap-1.5">
-          <h2 className="text-2xl font-semibold tracking-tight text-foreground">Activate this device</h2>
-          <p className="text-sm leading-6 text-muted-foreground">Enter the six-digit code from your administrator.</p>
+        <div className="mx-auto flex w-full max-w-lg flex-col gap-4">
+          <Button className="w-full" onClick={() => { setErrorMessage(null); setCode(""); setOpen(true); }} type="button"><KeyRound data-icon="inline-start" />Enter activation code<ArrowRight data-icon="inline-end" /></Button>
+          <Button className="self-start px-0 text-muted-foreground" onClick={() => setRecoveryOpen(true)} type="button" variant="link"><RotateCcw data-icon="inline-start" />Restore this browser</Button>
         </div>
-        <Button onClick={() => { setErrorMessage(null); setCode(""); setOpen(true); }} type="button"><KeyRound data-icon="inline-start" />Enter activation code<ArrowRight data-icon="inline-end" /></Button>
-        <Button className="self-start" onClick={() => setRecoveryOpen(true)} type="button" variant="outline"><RotateCcw data-icon="inline-start" />Restore this browser</Button>
       </FramePanel>
     </Frame>
     <Dialog onOpenChange={handleDialogOpenChange} open={open}>

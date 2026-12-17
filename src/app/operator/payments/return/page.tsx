@@ -5,6 +5,7 @@ import { Badge } from "@/components/reui/badge";
 import { Frame, FramePanel } from "@/components/reui/frame";
 import { Button } from "@/components/ui/button";
 import { OperatorPageContent } from "@/components/operator/operator-page-content";
+import { OperatorPageHeadingSetter } from "../../operator-page-heading";
 import { prisma } from "@/lib/prisma";
 import { requireBorderOperator } from "@/modules/auth/access-control";
 
@@ -29,12 +30,13 @@ export default async function PaymentReturnPage({ searchParams }: { searchParams
     : pending
       ? "RTC has not confirmed this payment yet."
       : "RTC could not confirm this payment. Contact an administrator.";
+  const pageTitle = verified ? "Payment complete" : pending ? "Payment pending" : "Payment needs review";
 
   return <OperatorPageContent className="flex-1 justify-center">
+    <OperatorPageHeadingSetter heading={{ title: pageTitle, description }} />
     <Frame className="mx-auto w-full max-w-4xl" spacing="default">
       <FramePanel className="flex flex-col gap-5">
         <header className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <h1 className="text-xl font-semibold tracking-tight text-foreground">Payment</h1>
           <Badge className="self-start sm:self-auto" variant={statusVariant}>
             <StatusIcon aria-hidden="true" />
             {statusLabel}
@@ -59,7 +61,7 @@ export default async function PaymentReturnPage({ searchParams }: { searchParams
         </dl> : null}
 
         {verified && attempt?.receipt ? <p className="border-l-2 border-success/40 pl-3 text-sm leading-5 text-foreground">
-          Receipt <span className="font-medium">{attempt.receipt.receiptNumber}</span> is ready to print at this border post. It confirms payment, not vehicle clearance.
+          Receipt <span className="font-medium">{attempt.receipt.receiptNumber}</span> records the provider-verified payment. RTC fee collection is complete.
         </p> : null}
 
         <footer className="flex flex-col-reverse gap-2 border-t border-border pt-4 sm:flex-row sm:items-center sm:justify-between">

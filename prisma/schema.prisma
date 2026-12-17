@@ -65,6 +65,7 @@ enum OperationStatus {
   AWAITING_PAYMENT
   UNDER_REVIEW
   READY_FOR_CLEARANCE
+  RTC_RELEASED
   CLEARED
   CANCELLED
 }
@@ -484,6 +485,7 @@ model BorderOperation {
   verifiedAt         DateTime?
   assessedAt         DateTime?
   clearedAt          DateTime?
+  rtcReleasedAt      DateTime?
   cancelledAt        DateTime?
   cancellationReason String?                 @db.Text
   reviewReason       String?                 @db.Text

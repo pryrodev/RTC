@@ -3,9 +3,9 @@ import { operatorGlobalSearchSchema } from "@/modules/search/operator-search-sch
 import OperatorVehicleRegistry from "./vehicle-registry";
 
 export default async function OperatorVehiclesPage({ searchParams }: { searchParams: Promise<{ search?: string | string[] }> }) {
-  await requireBorderOperator();
+  const { session, borderPost } = await requireBorderOperator();
   const params = await searchParams;
   const parsed = operatorGlobalSearchSchema.safeParse({ q: typeof params.search === "string" ? params.search : "" });
   const initialSearch = parsed.success ? parsed.data.q : "";
-  return <OperatorVehicleRegistry initialSearch={initialSearch} key={initialSearch} />;
+  return <OperatorVehicleRegistry initialSearch={initialSearch} scope={{ userId: session.user.id, borderPostId: borderPost.id }} key={initialSearch} />;
 }

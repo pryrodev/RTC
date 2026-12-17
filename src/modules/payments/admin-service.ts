@@ -147,9 +147,20 @@ function buildReceiptWhere(filters: ReceiptFilters, borderPostId?: string): Pris
 async function listReceipts(filters: ReceiptFilters, borderPostId?: string) {
   const where = buildReceiptWhere(filters, borderPostId);
   const page = Math.max(1, Math.min(100_000, Number.parseInt(filters.page ?? "1", 10) || 1));
-  const [rows, total] = await Promise.all([
+  const [rows, total, confirmedTotals] = await Promise.all([
     prisma.receipt.findMany({ where, orderBy: [{ issuedAt: "desc" }, { id: "desc" }], skip: (page - 1) * DEFAULT_PAGE_SIZE, take: DEFAULT_PAGE_SIZE, include: { paymentAttempt: { include: { assessment: { include: { operation: { include: { vehicle: { select: { normalizedPlate: true } }, borderPost: { select: { id: true, name: true } } } } } } } } } }),
     prisma.receipt.count({ where }),
+    prisma.paymentAttempt.groupBy({
+      by: ["confirmedCurrency"],
+      where: {
+        status: "VERIFIED_PAID",
+        verificationStatus: "VERIFIED",
+        confirmedAmount: { not: null },
+        confirmedCurrency: { not: null },
+        receipt: { is: where },
+      },
+      _sum: { confirmedAmount: true },
+    }),
   ]);
   return {
     rows: rows.map((receipt) => {
@@ -157,7 +168,11 @@ async function listReceipts(filters: ReceiptFilters, borderPostId?: string) {
       const operation = payment.assessment.operation;
       return { id: receipt.id, receiptNumber: receipt.receiptNumber, paymentAttemptId: payment.id, paymentReference: payment.internalReference, merchantReference: payment.merchantReference, operationReference: operation?.reference ?? "—", vehiclePlate: operation?.vehicle.normalizedPlate ?? "—", borderPost: operation?.borderPost.name ?? "—", borderPostId: operation?.borderPost.id ?? null, amount: (payment.confirmedAmount ?? payment.amount).toString(), currency: payment.confirmedCurrency ?? payment.currency, method: payment.channel ?? "—", issuedAt: receipt.issuedAt.toISOString() };
     }),
-    total, page, pageCount: Math.max(1, Math.ceil(total / DEFAULT_PAGE_SIZE)),
+    total,
+    confirmedTotalsByCurrency: confirmedTotals.flatMap((item) => item.confirmedCurrency && item._sum.confirmedAmount
+      ? [{ currency: item.confirmedCurrency, amount: item._sum.confirmedAmount.toString() }]
+      : []),
+    page, pageCount: Math.max(1, Math.ceil(total / DEFAULT_PAGE_SIZE)),
   };
 }
 

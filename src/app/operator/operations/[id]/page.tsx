@@ -9,11 +9,12 @@ export default async function ResumeOperationPage({ params }: PageProps) {
   const [{ id }, { session, borderPost }] = await Promise.all([params, requireBorderOperator()]);
   const operation = await getOperatorOperation(id, session.user.id, borderPost.id);
 
-  if (!operation || operation.status === "CLEARED" || operation.status === "CANCELLED") {
+  if (!operation || operation.status === "CANCELLED") {
     notFound();
   }
 
   return <NewOperationWorkflow
+    scope={{ userId: session.user.id, borderPostId: borderPost.id }}
     initialOperation={operation}
     initialPlate={operation.vehicle.normalizedPlate}
     initialCountry={operation.vehicle.issuingCountry}

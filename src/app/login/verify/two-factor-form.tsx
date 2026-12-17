@@ -2,10 +2,15 @@
 
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
+import { REGEXP_ONLY_DIGITS } from "input-otp";
+import { Button } from "@/components/ui/button";
+import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
 import { authClient } from "@/lib/auth-client";
 
 export default function TwoFactorForm() {
   const router = useRouter();
+  const [code, setCode] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -13,16 +18,16 @@ export default function TwoFactorForm() {
     event.preventDefault();
     setIsSubmitting(true);
     setErrorMessage(null);
-    const code = new FormData(event.currentTarget).get("code");
 
-    if (typeof code !== "string" || !/^\d{6}$/.test(code)) {
+    const submittedCode = new FormData(event.currentTarget).get("code");
+    if (typeof submittedCode !== "string" || !/^\d{6}$/.test(submittedCode)) {
       setErrorMessage("Enter the six-digit code from your authenticator app.");
       setIsSubmitting(false);
       return;
     }
 
     try {
-      const result = await authClient.twoFactor.verifyTotp({ code });
+      const result = await authClient.twoFactor.verifyTotp({ code: submittedCode });
       if (result.error) {
         setErrorMessage("That code could not be verified. Try the current code from your authenticator app.");
         setIsSubmitting(false);
@@ -38,27 +43,54 @@ export default function TwoFactorForm() {
   }
 
   return (
-    <form className="mt-6 space-y-4" onSubmit={handleSubmit}>
-      <label htmlFor="two-factor-code" className="sr-only">Authenticator code</label>
-      <input
-        autoComplete="one-time-code"
-        className="h-12 w-full rounded-full border border-transparent bg-[#c8e6f2] px-6 text-center text-sm tracking-[0.35em] text-slate-800 outline-none placeholder:text-slate-500/70 focus:border-ring/50 focus:bg-white focus:ring-4 focus:ring-ring/15"
-        id="two-factor-code"
-        inputMode="numeric"
-        maxLength={6}
-        name="code"
-        pattern="[0-9]{6}"
-        placeholder="000000"
-        required
-      />
-      {errorMessage ? <p className="text-center text-xs text-red-700" role="alert">{errorMessage}</p> : null}
-      <button
-        className="mx-auto flex h-9 min-w-[130px] items-center justify-center rounded-full bg-primary px-8 text-[10px] font-semibold uppercase tracking-wide text-primary-foreground shadow-[0_6px_14px_-6px_rgba(102,186,227,0.9)] transition hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-90"
-        disabled={isSubmitting}
-        type="submit"
-      >
-        {isSubmitting ? "Verifying…" : "Verify"}
-      </button>
+    <form className="w-full" onSubmit={handleSubmit}>
+      <FieldGroup className="gap-5">
+        <Field className="items-center">
+          <FieldLabel className="sr-only" htmlFor="two-factor-code">Verification code</FieldLabel>
+          <InputOTP
+            aria-describedby={errorMessage ? "two-factor-error" : undefined}
+            aria-invalid={Boolean(errorMessage) || undefined}
+            autoComplete="one-time-code"
+            autoFocus
+            containerClassName="justify-center"
+            disabled={isSubmitting}
+            id="two-factor-code"
+            inputMode="numeric"
+            maxLength={6}
+            name="code"
+            onChange={(value) => {
+              setCode(value);
+              if (errorMessage) setErrorMessage(null);
+            }}
+            pattern={REGEXP_ONLY_DIGITS}
+            required
+            value={code}
+          >
+            <InputOTPGroup>
+              {[0, 1, 2, 3, 4, 5].map((index) => (
+                <InputOTPSlot
+                  aria-invalid={Boolean(errorMessage) || undefined}
+                  className="size-10 text-lg sm:size-12 sm:text-xl"
+                  index={index}
+                  key={index}
+                />
+              ))}
+            </InputOTPGroup>
+          </InputOTP>
+        </Field>
+
+        {errorMessage ? (
+          <p className="text-sm text-destructive" id="two-factor-error" role="alert">
+            {errorMessage}
+          </p>
+        ) : null}
+
+        <Field>
+          <Button className="w-full" disabled={isSubmitting || code.length !== 6} size="lg" type="submit">
+            {isSubmitting ? "Verifying…" : "Verify code"}
+          </Button>
+        </Field>
+      </FieldGroup>
     </form>
   );
 }

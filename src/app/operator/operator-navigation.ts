@@ -1,6 +1,5 @@
 import {
   CarFront,
-  CreditCard,
   History,
   LayoutDashboard,
   ReceiptText,
@@ -11,19 +10,13 @@ export type OperatorNavigationItem = {
   label: string;
   href: string;
   icon: LucideIcon;
-  available?: boolean;
 };
 
-export const navigationGroups: { label: string; items: OperatorNavigationItem[] }[] = [
-  { label: "Workspace", items: [{ label: "Overview", href: "/operator", icon: LayoutDashboard, available: true }] },
-  { label: "Vehicle operations", items: [
-    { label: "Vehicle registry", href: "/operator/vehicles", icon: CarFront, available: true },
-    { label: "Operation history", href: "/operator/history", icon: History, available: true },
-  ] },
-  { label: "Payments & receipts", items: [
-    { label: "Payments", href: "/operator/payments", icon: CreditCard },
-    { label: "Receipts", href: "/operator/receipts", icon: ReceiptText, available: true },
-  ] },
+export const navigationItems: OperatorNavigationItem[] = [
+  { label: "Overview", href: "/operator", icon: LayoutDashboard },
+  { label: "Vehicle registry", href: "/operator/vehicles", icon: CarFront },
+  { label: "Operation history", href: "/operator/history", icon: History },
+  { label: "Receipts", href: "/operator/receipts", icon: ReceiptText },
 ];
 
 export function isItemActive(pathname: string, href: string) {
@@ -31,7 +24,12 @@ export function isItemActive(pathname: string, href: string) {
 }
 
 export function getPageTitle(pathname: string) {
-  return navigationGroups.flatMap((group) => group.items).find((item) => isItemActive(pathname, item.href))?.label ?? "Operator workspace";
+  if (pathname === "/operator") return "Operator workspace";
+  if (pathname === "/operator/scan") return "Identify vehicle";
+  if (pathname === "/operator/payments/return") return "Payment";
+  if (pathname === "/operator/operations/new") return "Start a border operation";
+  if (pathname.startsWith("/operator/operations/")) return "Resume operation";
+  return navigationItems.find((item) => isItemActive(pathname, item.href))?.label ?? "Operator workspace";
 }
 
 export function getInitials(name: string) {

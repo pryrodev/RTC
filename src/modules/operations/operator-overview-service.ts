@@ -4,7 +4,7 @@ import { Prisma } from "@/generated/postgresql/client";
 import { prisma } from "@/lib/prisma";
 import { kigaliDate, kigaliDateBoundary, reportFiltersSchema, resolveReportRange } from "@/modules/reports/schema";
 
-const operationStatuses = ["INITIATED", "VEHICLE_VERIFIED", "ASSESSED", "AWAITING_PAYMENT", "UNDER_REVIEW", "READY_FOR_CLEARANCE", "CLEARED", "CANCELLED"] as const;
+const operationStatuses = ["INITIATED", "VEHICLE_VERIFIED", "ASSESSED", "AWAITING_PAYMENT", "UNDER_REVIEW", "READY_FOR_CLEARANCE", "RTC_RELEASED", "CLEARED", "CANCELLED"] as const;
 const paymentStatuses = ["CREATED", "PENDING", "PROCESSING", "VERIFIED_PAID", "FAILED", "EXPIRED", "CANCELLED", "REVIEW_REQUIRED", "REVERSED", "REFUNDED", "PARTIALLY_REFUNDED"] as const;
 
 function dateAfter(date: string) {
@@ -17,6 +17,79 @@ function countsByKey<T extends string>(rows: Array<{ [key: string]: unknown; _co
 
 function total(counts: Map<string, number>) {
   return [...counts.values()].reduce((sum, value) => sum + value, 0);
+}
+
+export async function getOperatorOverviewStats(operatorUserId: string, borderPostId: string) {
+  const today = kigaliDate(new Date());
+  const todayRange = {
+    gte: kigaliDateBoundary(today),
+    lt: kigaliDateBoundary(dateAfter(today)),
+  };
+  const operationScope: Prisma.BorderOperationWhereInput = { operatorUserId, borderPostId };
+
+  const [operationsToday, receiptsToday, awaitingPayment] = await Promise.all([
+    prisma.borderOperation.count({
+      where: { ...operationScope, createdAt: todayRange },
+    }),
+    prisma.receipt.count({
+      where: {
+        issuedAt: todayRange,
+        assessment: { is: { operation: { is: operationScope } } },
+      },
+    }),
+    prisma.borderOperation.count({
+      where: { ...operationScope, status: "AWAITING_PAYMENT" },
+    }),
+  ]);
+
+  return { operationsToday, receiptsToday, awaitingPayment };
+}
+
+export async function getOperatorPaymentActivity(operatorUserId: string, borderPostId: string) {
+  const year = Number(kigaliDate(new Date()).slice(0, 4));
+  const months = Array.from({ length: 12 }, (_, index) => {
+    const month = `${year}-${String(index + 1).padStart(2, "0")}`;
+    const startDate = `${month}-01`;
+    const nextMonth = new Date(Date.UTC(year, index + 1, 1)).toISOString().slice(0, 10);
+    return { month, from: kigaliDateBoundary(startDate), to: kigaliDateBoundary(nextMonth) };
+  });
+
+  const monthlyGroups = await Promise.all(months.map((period) => prisma.paymentAttempt.groupBy({
+    by: ["confirmedCurrency"],
+    where: {
+      status: "VERIFIED_PAID",
+      verificationStatus: "VERIFIED",
+      confirmedAmount: { not: null },
+      confirmedCurrency: { not: null },
+      receipt: { is: { issuedAt: { gte: period.from, lt: period.to } } },
+      assessment: { is: { operation: { is: { operatorUserId, borderPostId } } } },
+    },
+    _count: { _all: true },
+    _sum: { confirmedAmount: true },
+  })));
+
+  const totals = new Map<string, Prisma.Decimal>();
+  const points = months.map((period, index) => {
+    const amountsByCurrency = monthlyGroups[index].flatMap((group) => {
+      if (!group.confirmedCurrency || !group._sum.confirmedAmount) return [];
+      const current = totals.get(group.confirmedCurrency) ?? new Prisma.Decimal(0);
+      totals.set(group.confirmedCurrency, current.plus(group._sum.confirmedAmount));
+      return [{ currency: group.confirmedCurrency, amount: group._sum.confirmedAmount.toString() }];
+    });
+    return {
+      month: period.month,
+      count: monthlyGroups[index].reduce((sum, group) => sum + group._count._all, 0),
+      amountsByCurrency,
+    };
+  });
+
+  return {
+    year,
+    points,
+    totalsByCurrency: [...totals]
+      .map(([currency, amount]) => ({ currency, amount: amount.toString() }))
+      .sort((left, right) => left.currency.localeCompare(right.currency)),
+  };
 }
 
 export async function getOperatorOverview(operatorUserId: string, borderPostId: string) {
@@ -61,13 +134,13 @@ export async function getOperatorOverview(operatorUserId: string, borderPostId: 
     range: { startDate: range.startDate, endDate: range.endDate },
     totals: {
       operationsToday: total(todayStatuses),
-      clearedToday: todayStatuses.get("CLEARED") ?? 0,
+      paymentCompleteToday: todayStatuses.get("READY_FOR_CLEARANCE") ?? 0,
       operationsInPeriod: total(periodStatuses),
       entriesInPeriod: activity.reduce((sum, day) => sum + day.entries, 0),
       exitsInPeriod: activity.reduce((sum, day) => sum + day.exits, 0),
       awaitingPayment: currentStatuses.get("AWAITING_PAYMENT") ?? 0,
       underReview: currentStatuses.get("UNDER_REVIEW") ?? 0,
-      clearedInPeriod: periodStatuses.get("CLEARED") ?? 0,
+      paymentCompleteInPeriod: periodStatuses.get("READY_FOR_CLEARANCE") ?? 0,
     },
     activity,
     operationStatuses: operationStatuses.map((status) => ({ name: status, count: periodStatuses.get(status) ?? 0 })).filter((item) => item.count > 0),
