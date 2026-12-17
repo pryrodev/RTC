@@ -78,11 +78,17 @@ export async function POST(request: Request) {
     return Response.json({ error: "Set up authenticator verification before restoring a browser." }, { status: 403, headers: noStoreHeaders });
   }
 
+  let verificationStep: "password" | "authenticator" = "password";
   try {
     await auth.api.verifyPassword({ headers: request.headers, body: { password: parsed.data.password } });
+    verificationStep = "authenticator";
     await auth.api.verifyTOTP({ headers: request.headers, body: { code: parsed.data.totpCode } });
-  } catch {
+  } catch (error) {
     await recordRecoveryFailure(userId);
+    console.warn("[operator-device-session:recovery] verification rejected", {
+      step: verificationStep,
+      errorCode: getSafeAuthErrorCode(error),
+    });
     return Response.json({ error: "Password or authenticator code was not accepted." }, { status: 403, headers: noStoreHeaders });
   }
 
@@ -106,4 +112,15 @@ async function recordRecoveryFailure(userId: string) {
       summary: "Rejected an operator browser recovery attempt.",
     },
   });
+}
+
+function getSafeAuthErrorCode(error: unknown) {
+  if (!error || typeof error !== "object") return "UNKNOWN";
+
+  const body = "body" in error && error.body && typeof error.body === "object" ? error.body : null;
+  const bodyCode = body && "code" in body ? body.code : null;
+  const directCode = "code" in error ? error.code : null;
+  const code = typeof bodyCode === "string" ? bodyCode : directCode;
+
+  return typeof code === "string" && /^[A-Z0-9_]{1,64}$/.test(code) ? code : "AUTH_VERIFICATION_FAILED";
 }
