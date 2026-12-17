@@ -16,7 +16,6 @@ export default async function ContinueAfterSignInPage() {
   if (!profile?.active) notFound();
 
   if (profile.role === StaffRole.CENTRAL_ADMIN) {
-    if (process.env.NODE_ENV === "production" && !profile.user.twoFactorEnabled) notFound();
     redirect("/admin");
   }
 

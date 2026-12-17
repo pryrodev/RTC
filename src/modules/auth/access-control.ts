@@ -33,18 +33,13 @@ async function getActiveStaffProfile() {
 export async function requireCentralAdmin() {
   const context = await getActiveStaffProfile();
   if (context.profile.role !== StaffRole.CENTRAL_ADMIN) notFound();
-
-  if (process.env.NODE_ENV === "production" && !context.profile.user.twoFactorEnabled) {
-    notFound();
-  }
-
   return context;
 }
 
 export async function requireReportsAccess() {
   const context = await getActiveStaffProfile();
   if (context.profile.role !== StaffRole.CENTRAL_ADMIN && context.profile.role !== StaffRole.FINANCE) notFound();
-  if (process.env.NODE_ENV === "production" && !context.profile.user.twoFactorEnabled) notFound();
+  if (context.profile.role === StaffRole.FINANCE && process.env.NODE_ENV === "production" && !context.profile.user.twoFactorEnabled) notFound();
   return { ...context, role: context.profile.role as "CENTRAL_ADMIN" | "FINANCE" };
 }
 
