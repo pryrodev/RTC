@@ -33,7 +33,7 @@ export type BorderPostPageData = {
   pageCount: number;
 };
 
-type BorderPostsManagerProps = { initialData: BorderPostPageData };
+type BorderPostsManagerProps = { initialData: BorderPostPageData; initialSearch?: string };
 type EditorState = { mode: "create" } | { mode: "edit"; borderPost: BorderPostRecord };
 type StatusConfirmation = { borderPost: BorderPostRecord; active: boolean };
 
@@ -41,8 +41,8 @@ function formatCreatedAt(value: string) {
   return new Intl.DateTimeFormat("en", { day: "numeric", month: "short", year: "numeric" }).format(new Date(value));
 }
 
-export default function BorderPostsManager({ initialData }: BorderPostsManagerProps) {
-  const [search, setSearch] = useState("");
+export default function BorderPostsManager({ initialData, initialSearch = "" }: BorderPostsManagerProps) {
+  const [search, setSearch] = useState(initialSearch);
   const [status, setStatus] = useState<"all" | "active" | "inactive">("all");
   const [page, setPage] = useState(1);
   const [editor, setEditor] = useState<EditorState | null>(null);
@@ -55,7 +55,7 @@ export default function BorderPostsManager({ initialData }: BorderPostsManagerPr
     resource: "borders",
     url: `/api/admin/borders?${params}`,
     filters: { search, status, page },
-    initialData: search === "" && status === "all" && page === 1 ? initialData : undefined,
+    initialData: search === initialSearch && status === "all" && page === 1 ? initialData : undefined,
   });
   const data = listQuery.data ?? initialData;
   const saveMutation = useAdminResourceMutation(["borders", "operators", "devices"]);

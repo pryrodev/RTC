@@ -32,7 +32,7 @@ export default function LoginForm() {
       const result = await authClient.signIn.email({
         email,
         password,
-        callbackURL: "/auth/continue",
+        callbackURL: "/",
       });
 
       if (result.error) {
@@ -51,7 +51,7 @@ export default function LoginForm() {
         return;
       }
 
-      router.replace("/auth/continue");
+      router.replace("/");
       router.refresh();
     } catch {
       setErrorMessage("Sign-in is temporarily unavailable. Please try again.");

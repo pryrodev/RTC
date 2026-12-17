@@ -34,7 +34,7 @@ export default function TwoFactorForm() {
         return;
       }
 
-      router.replace("/auth/continue");
+      router.replace("/");
       router.refresh();
     } catch {
       setErrorMessage("Verification is temporarily unavailable. Please try again.");

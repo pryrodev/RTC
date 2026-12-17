@@ -95,7 +95,7 @@ AUDITOR	Read-only access to explicitly authorized records and audit events
 Driver/owner	External payer; no account required in MVP
 
 
-Disable public signup. Provision staff through authorized administration. Require administrator MFA before production. Check role, active account, border assignment and device authorization on every protected server action; UI visibility is not authorization. Device enrollment uses a revocable server-issued credential, not browser fingerprinting alone. Record device revocation and account changes. Global vehicle lookup must expose only the minimum information needed by operators, not unrelated border history or identity documents.
+Disable public signup. Provision staff through authorized administration. Administrator MFA is optional. Check role, active account, border assignment and device authorization on every protected server action; UI visibility is not authorization. Device enrollment uses a revocable server-issued credential, not browser fingerprinting alone. Re-enrolling a revoked device rotates its one-time activation code and requires approval again; display the code only once and never include it in audit logs. Record device revocation and account changes. Global vehicle lookup must expose only the minimum information needed by operators, not unrelated border history or identity documents.
 6. Functional requirements
 ID	Module	Requirements
 FR-01	Authentication	Login/logout, session management, account activation/deactivation, role assignment
@@ -106,7 +106,7 @@ FR-05	OCR	Camera capture, plate recognition, authorized document OCR, confidence
 FR-06	Categories/rules	Manage vehicle categories and approved effective-dated tax rules, currency and movement applicability
 FR-07	Assessment	Calculate on server, snapshot rule version and amount, show review before payment
 FR-08	Payments	Pesapal card/mobile money checkout, pending/failed/expired/verified status, retry safely, history
-FR-09	Receipts	Unique receipt only after verified payment, printable view and authorized reprint
+FR-09	Receipts	Unique receipt only after verified payment, printable view with a QR verifier that checks current provider-verified payment status, and authorized reprint
 FR-10	Reporting	Daily collections, border/category breakdown, pending/failed payments, CSV exports, reconciliation
 FR-11	Audit	Record sensitive actions, actor, border, target, timestamp, reason and redacted changes
 FR-12	PWA	Installable operator interface, connectivity indicators, safe retries, camera and manual fallback
@@ -227,7 +227,7 @@ Admin pages
 - /login: staff authentication.
 - /admin: verified revenue, transaction counts, pending/failed counts, trends, border/category charts, recent payments; date and border filters.
 - /admin/borders, /admin/users, /admin/devices: searchable tables, forms, status controls and confirmation dialogs.
-- /admin/vehicles, /admin/categories, /admin/tax-rules: registry, category management, draft/approve rule versions and effective dates.
+- /admin/vehicles: vehicle registry and category/group management in one workspace; /admin/tax-rules: draft/approve rule versions and effective dates. `/admin/categories` redirects to the Categories view in the vehicle workspace.
 - /admin/operations, /admin/payments, /admin/receipts: searchable records and details with scope checks.
 - /admin/reports, /admin/reconciliation, /admin/audit-logs: finance and audit workflows.
 Operator PWA pages

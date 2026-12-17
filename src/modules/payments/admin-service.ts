@@ -48,7 +48,7 @@ export async function listAdminPayments(filters: Filters) {
     : field === "operator" ? { assessment: { operation: { operator: { name: direction } } } }
     : { [field === "channel" ? "channel" : field]: direction } as Prisma.PaymentAttemptOrderByWithRelationInput;
   const [rows, total, successful, discrepancies, revenue, providers, currencies, methods] = await Promise.all([
-    prisma.paymentAttempt.findMany({ where, orderBy, skip: (page - 1) * pageSize, take: pageSize, include: { assessment: { include: { operation: { include: { vehicle: { select: { normalizedPlate: true } }, borderPost: { select: { name: true } }, operator: { select: { name: true } } } } } } } }),
+    prisma.paymentAttempt.findMany({ where, orderBy, skip: (page - 1) * pageSize, take: pageSize, include: { receipt: { select: { id: true } }, assessment: { include: { operation: { include: { vehicle: { select: { normalizedPlate: true } }, borderPost: { select: { name: true } }, operator: { select: { name: true } } } } } } } }),
     prisma.paymentAttempt.count({ where }),
     prisma.paymentAttempt.count({ where: { AND: [where, { status: "VERIFIED_PAID", verificationStatus: "VERIFIED", confirmedAmount: { not: null } }] } }),
     prisma.paymentAttempt.count({ where: { AND: [where, { OR: [{ verificationStatus: "MISMATCH" }, { reconciliationStatus: { in: ["DISCREPANCY", "REVIEW_REQUIRED"] } }] }] } }),
@@ -89,6 +89,95 @@ export async function getAdminPaymentDetail(id: string) {
       operation: { include: { vehicle: { include: { category: true } }, borderPost: true, operator: { select: { name: true } } } },
     } },
   } });
+}
+
+export async function getAdminPaymentSheetData(id: string) {
+  const payment = await prisma.paymentAttempt.findUnique({
+    where: { id },
+    select: {
+      id: true,
+      internalReference: true,
+      merchantReference: true,
+      status: true,
+      verificationStatus: true,
+      reconciliationStatus: true,
+      amount: true,
+      currency: true,
+      confirmedAmount: true,
+      confirmedCurrency: true,
+      provider: true,
+      channel: true,
+      providerTrackingId: true,
+      providerStatusCode: true,
+      confirmationCode: true,
+      failureReason: true,
+      initiatedAt: true,
+      paidAt: true,
+      lastVerifiedAt: true,
+      assessmentId: true,
+      receipt: { select: { receiptNumber: true, issuedAt: true } },
+      assessment: {
+        select: {
+          lines: { select: { id: true, taxTypeCode: true, amount: true, currency: true } },
+          operation: {
+            select: {
+              id: true,
+              reference: true,
+              status: true,
+              movementDirection: true,
+              vehicle: { select: { normalizedPlate: true, issuingCountry: true, category: { select: { name: true } } } },
+              borderPost: { select: { name: true } },
+              operator: { select: { name: true } },
+            },
+          },
+        },
+      },
+    },
+  });
+
+  if (!payment) return null;
+
+  const operation = payment.assessment.operation;
+  return {
+    id: payment.id,
+    internalReference: payment.internalReference,
+    merchantReference: payment.merchantReference,
+    status: payment.status,
+    verificationStatus: payment.verificationStatus,
+    reconciliationStatus: payment.reconciliationStatus,
+    amount: payment.amount.toString(),
+    currency: payment.currency,
+    confirmedAmount: payment.confirmedAmount?.toString() ?? null,
+    confirmedCurrency: payment.confirmedCurrency,
+    provider: payment.provider,
+    channel: payment.channel,
+    providerTrackingId: payment.providerTrackingId,
+    providerStatusCode: payment.providerStatusCode,
+    confirmationCode: payment.confirmationCode,
+    failureReason: payment.failureReason,
+    initiatedAt: payment.initiatedAt?.toISOString() ?? null,
+    paidAt: payment.paidAt?.toISOString() ?? null,
+    lastVerifiedAt: payment.lastVerifiedAt?.toISOString() ?? null,
+    assessmentId: payment.assessmentId,
+    receipt: payment.receipt ? { receiptNumber: payment.receipt.receiptNumber, issuedAt: payment.receipt.issuedAt.toISOString() } : null,
+    operation: operation ? {
+      id: operation.id,
+      reference: operation.reference,
+      status: operation.status,
+      movementDirection: operation.movementDirection,
+      plate: operation.vehicle.normalizedPlate,
+      issuingCountry: operation.vehicle.issuingCountry,
+      category: operation.vehicle.category.name,
+      borderPost: operation.borderPost.name,
+      operator: operation.operator.name,
+    } : null,
+    assessmentLines: payment.assessment.lines.map((line) => ({
+      id: line.id,
+      taxTypeCode: line.taxTypeCode,
+      amount: line.amount.toString(),
+      currency: line.currency,
+    })),
+  };
 }
 
 type ReceiptFilters = { q?: string; from?: string; to?: string; page?: string };

@@ -1,16 +1,18 @@
 "use client";
 
-import { useMemo } from "react";
-import Link from "next/link";
+import { useMemo, useState } from "react";
+import { Eye, Printer } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useTable } from "@tanstack/react-table";
 import type { ColumnDef, PaginationState, SortingState, Updater } from "@tanstack/react-table";
+import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/reui/badge";
 import { DataGrid, dataGridFeatures, type DataGridFeatures } from "@/components/reui/data-grid/data-grid";
 import { DataGridColumnHeader } from "@/components/reui/data-grid/data-grid-column-header";
 import { DataGridPagination } from "@/components/reui/data-grid/data-grid-pagination";
 import { DataGridScrollArea } from "@/components/reui/data-grid/data-grid-scroll-area";
 import { DataGridTable } from "@/components/reui/data-grid/data-grid-table";
+import PaymentDetailSheet from "./payment-detail-sheet";
 
 export type PaymentLedgerRow = {
   id: string;
@@ -28,6 +30,7 @@ export type PaymentLedgerRow = {
   provider: string;
   status: string;
   createdAt: string;
+  hasReceipt: boolean;
 };
 
 function money(amount: string, currency: string) {
@@ -56,12 +59,15 @@ export default function PaymentLedgerGrid({
   total,
   page,
   pageSize,
+  initialSelectedPaymentId,
 }: {
   rows: PaymentLedgerRow[];
   total: number;
   page: number;
   pageSize: number;
+  initialSelectedPaymentId?: string;
 }) {
+  const [selectedPaymentId, setSelectedPaymentId] = useState<string | null>(initialSelectedPaymentId || null);
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -69,6 +75,7 @@ export default function PaymentLedgerGrid({
   const currentSort = searchParams.get("sort") || "createdAt";
   const currentDirection = searchParams.get("direction") === "asc" ? "asc" : "desc";
   const sorting = useMemo<SortingState>(() => [{ id: sortColumnByField[currentSort] ?? currentSort, desc: currentDirection === "desc" }], [currentSort, currentDirection]);
+  const columnPinning = useMemo(() => ({ start: [] as string[], end: ["actions"] }), []);
 
   function replaceQuery(updates: Record<string, string>) {
     const next = new URLSearchParams(searchParams.toString());
@@ -83,7 +90,7 @@ export default function PaymentLedgerGrid({
       size: 190,
       minSize: 170,
       maxSize: 230,
-      cell: ({ row }) => <div className="flex min-w-0 flex-col gap-0.5"><Link className="block max-w-full truncate font-medium text-primary hover:underline" href={`/admin/payments/${row.original.id}`} title={row.original.internalReference}>{row.original.internalReference}</Link><span className="block max-w-full truncate font-mono text-xs text-muted-foreground" title={row.original.merchantReference}>{row.original.merchantReference}</span></div>,
+      cell: ({ row }) => <div className="flex min-w-0 flex-col gap-0.5"><span className="block max-w-full truncate font-medium" title={row.original.internalReference}>{row.original.internalReference}</span><span className="block max-w-full truncate font-mono text-xs text-muted-foreground" title={row.original.merchantReference}>{row.original.merchantReference}</span></div>,
       meta: { headerTitle: "Payment reference", skeleton: <span className="block h-4 w-32" /> },
     },
     {
@@ -140,6 +147,43 @@ export default function PaymentLedgerGrid({
       cell: ({ row }) => <time className="whitespace-nowrap text-muted-foreground" dateTime={row.original.createdAt}>{new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short" }).format(new Date(row.original.createdAt))}</time>,
       meta: { headerTitle: "Created", skeleton: <span className="block h-4 w-24" /> },
     },
+    {
+      id: "actions",
+      header: "Actions",
+      size: 88,
+      minSize: 88,
+      maxSize: 88,
+      enableSorting: false,
+      cell: ({ row }) => (
+        <div className="flex items-center justify-end gap-1">
+          <Button
+            aria-label={`View payment ${row.original.internalReference}`}
+            onClick={() => setSelectedPaymentId(row.original.id)}
+            size="icon-sm"
+            title="View payment"
+            type="button"
+            variant="ghost"
+          >
+            <Eye aria-hidden="true" />
+          </Button>
+          {row.original.hasReceipt ? (
+            <Button
+              nativeButton={false}
+              render={<a aria-label={`Print receipt for ${row.original.internalReference}`} href={`/api/admin/payments/${row.original.id}/receipt`} rel="noopener noreferrer" target="_blank" title="Print receipt" />}
+              size="icon-sm"
+              variant="ghost"
+            >
+              <Printer aria-hidden="true" />
+            </Button>
+          ) : (
+            <Button aria-label="Receipt not available" disabled size="icon-sm" title="Receipt not available" type="button" variant="ghost">
+              <Printer aria-hidden="true" />
+            </Button>
+          )}
+        </div>
+      ),
+      meta: { headerTitle: "Actions", headerClassName: "text-end [&>div]:justify-end", cellClassName: "text-end", skeleton: <span className="ml-auto block h-7 w-16" /> },
+    },
   ], []);
 
   const table = useTable({
@@ -150,7 +194,7 @@ export default function PaymentLedgerGrid({
     manualPagination: true,
     manualSorting: true,
     rowCount: total,
-    state: { pagination, sorting },
+    state: { pagination, sorting, columnPinning },
     onPaginationChange: (updater) => {
       const next = resolveUpdater(updater, pagination);
       replaceQuery({ page: String(next.pageIndex + 1), pageSize: String(next.pageSize) });
@@ -168,12 +212,21 @@ export default function PaymentLedgerGrid({
     emptyMessage={<div className="px-4 py-12 text-center"><p className="text-sm font-medium">No payments match these filters</p><p className="mt-1 text-sm text-muted-foreground">Provider transactions appear after an operator starts checkout.</p></div>}
     recordCount={total}
     table={table}
-    tableLayout={{ dense: true, headerBackground: true, rowBorder: true, headerSticky: true }}
-    tableClassNames={{ base: "min-w-[1120px]" }}
+    tableLayout={{ dense: true, headerBackground: true, rowBorder: true, headerSticky: true, columnsPinnable: true }}
+    tableClassNames={{ base: "min-w-[1120px]", bodyRow: "[&>td]:py-3" }}
   >
     <DataGridScrollArea orientation="horizontal">
       <DataGridTable />
     </DataGridScrollArea>
     <DataGridPagination className="px-3" sizes={[20, 50, 100]} />
+    <PaymentDetailSheet onOpenChange={(open) => {
+      if (open) return;
+      setSelectedPaymentId(null);
+      if (searchParams.has("paymentId")) {
+        const next = new URLSearchParams(searchParams.toString());
+        next.delete("paymentId");
+        router.replace(`${pathname}${next.size ? `?${next.toString()}` : ""}`, { scroll: false });
+      }
+    }} paymentId={selectedPaymentId} />
   </DataGrid>;
 }

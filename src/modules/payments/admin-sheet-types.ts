@@ -1,0 +1,35 @@
+export type AdminPaymentSheetData = {
+  id: string;
+  internalReference: string;
+  merchantReference: string;
+  status: string;
+  verificationStatus: string;
+  reconciliationStatus: string;
+  amount: string;
+  currency: string;
+  confirmedAmount: string | null;
+  confirmedCurrency: string | null;
+  provider: string;
+  channel: string | null;
+  providerTrackingId: string | null;
+  providerStatusCode: string | null;
+  confirmationCode: string | null;
+  failureReason: string | null;
+  initiatedAt: string | null;
+  paidAt: string | null;
+  lastVerifiedAt: string | null;
+  assessmentId: string;
+  receipt: { receiptNumber: string; issuedAt: string } | null;
+  operation: {
+    id: string;
+    reference: string;
+    status: string;
+    movementDirection: string;
+    plate: string;
+    issuingCountry: string;
+    category: string;
+    borderPost: string;
+    operator: string;
+  } | null;
+  assessmentLines: Array<{ id: string; taxTypeCode: string; amount: string; currency: string }>;
+};

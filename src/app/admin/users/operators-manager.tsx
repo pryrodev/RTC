@@ -25,15 +25,15 @@ type OperatorPageData = {
   pageSize: number;
   pageCount: number;
 };
-type OperatorsManagerProps = { initialData: OperatorPageData };
+type OperatorsManagerProps = { initialData: OperatorPageData; initialSearch?: string };
 type EditorState = { mode: "create" } | { mode: "edit"; operator: Operator };
 
 function formatDate(value: string) {
   return new Intl.DateTimeFormat("en", { day: "numeric", month: "short", year: "numeric" }).format(new Date(value));
 }
 
-export default function OperatorsManager({ initialData }: OperatorsManagerProps) {
-  const [search, setSearch] = useState("");
+export default function OperatorsManager({ initialData, initialSearch = "" }: OperatorsManagerProps) {
+  const [search, setSearch] = useState(initialSearch);
   const [status, setStatus] = useState<"all" | "active" | "inactive">("all");
   const [page, setPage] = useState(1);
   const [editor, setEditor] = useState<EditorState | null>(null);
@@ -48,7 +48,7 @@ export default function OperatorsManager({ initialData }: OperatorsManagerProps)
     resource: "operators",
     url: `/api/admin/users?${params}`,
     filters: { search, status, page },
-    initialData: search === "" && status === "all" && page === 1 ? initialData : undefined,
+    initialData: search === initialSearch && status === "all" && page === 1 ? initialData : undefined,
   });
   const data = listQuery.data ?? initialData;
   const savingMutation = useAdminResourceMutation("operators");

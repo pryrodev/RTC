@@ -92,7 +92,7 @@ export default function AdminTwoFactorSetup() {
   }
 
   function finishSetup() {
-    router.replace("/auth/continue");
+    router.replace("/");
     router.refresh();
   }
 

@@ -15,7 +15,7 @@ export default async function AdminTwoFactorSetupPage() {
   });
 
   if (!profile?.active || profile.role !== StaffRole.CENTRAL_ADMIN) notFound();
-  if (process.env.NODE_ENV !== "production" || profile.user.twoFactorEnabled) redirect("/auth/continue");
+  if (process.env.NODE_ENV !== "production" || profile.user.twoFactorEnabled) redirect("/");
 
   return <AdminTwoFactorSetup />;
 }

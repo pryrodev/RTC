@@ -20,6 +20,7 @@ import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react"
 
 interface DataGridPaginationProps {
   sizes?: number[]
+  hideSizes?: boolean
   sizesInfo?: string
   sizesLabel?: string
   sizesDescription?: string
@@ -137,6 +138,7 @@ function DataGridPagination(props: DataGridPaginationProps): JSX.Element {
 
   const defaultProps: Partial<DataGridPaginationProps> = {
     sizes: [5, 10, 25, 50, 100],
+    hideSizes: false,
     sizesSkeleton: <Skeleton className="h-8 w-44" />,
     moreLimit: 5,
     infoSkeleton: <Skeleton className="h-8 w-60" />,
@@ -179,10 +181,8 @@ function DataGridPagination(props: DataGridPaginationProps): JSX.Element {
         mergedProps.className
       )}
     >
-      <div className="order-2 flex flex-wrap items-center gap-x-2.5 pb-2.5 sm:order-1 sm:pb-0">
-        {isLoading ? (
-          mergedProps.sizesSkeleton
-        ) : (
+      {!mergedProps.hideSizes ? <div className="order-2 flex flex-wrap items-center gap-x-2.5 pb-2.5 sm:order-1 sm:pb-0">
+        {isLoading ? mergedProps.sizesSkeleton : (
           <>
             <div className="text-muted-foreground text-sm">
               {mergedProps.rowsPerPageLabel}
@@ -219,7 +219,7 @@ function DataGridPagination(props: DataGridPaginationProps): JSX.Element {
             </Select>
           </>
         )}
-      </div>
+      </div> : null}
       <div className="order-1 flex flex-col items-center justify-center gap-2.5 pt-2.5 sm:order-2 sm:flex-row sm:justify-end sm:pt-0">
         {isLoading ? (
           mergedProps.infoSkeleton

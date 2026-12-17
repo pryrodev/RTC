@@ -1,8 +1,20 @@
 "use client";
 
 import { useMemo, useState, type FormEvent } from "react";
+import { useTable } from "@tanstack/react-table";
+import type { ColumnDef, PaginationState, Updater } from "@tanstack/react-table";
 import { CarFront, Eye, Globe2, Layers3, Pencil, Search, X } from "lucide-react";
-import { Dialog, Field, FormActions, inputClass, Notice, Pagination, SummaryCard } from "@/app/admin/categories/catalog-ui";
+import { Dialog, Field, FormActions, inputClass } from "@/app/admin/categories/catalog-ui";
+import { Frame, FrameHeader, FramePanel, FrameTitle } from "@/components/reui/frame";
+import { StatCard, StatCardGroup } from "@/components/reui/stat-card";
+import { Badge } from "@/components/reui/badge";
+import { DataGrid, dataGridFeatures, type DataGridFeatures } from "@/components/reui/data-grid/data-grid";
+import { DataGridPagination } from "@/components/reui/data-grid/data-grid-pagination";
+import { DataGridScrollArea } from "@/components/reui/data-grid/data-grid-scroll-area";
+import { DataGridTable } from "@/components/reui/data-grid/data-grid-table";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { updateVehicleClassificationSchema } from "@/modules/vehicles/schema";
 import { notifySuccess } from "@/lib/notifications";
 import { useAdminResourceMutation } from "@/features/admin/shared/hooks/use-admin-resource-mutation";
@@ -26,12 +38,15 @@ function formatDate(value: string) {
   return new Intl.DateTimeFormat("en", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(value));
 }
 
-export default function VehicleRegistryManager({ initialData }: { initialData: VehicleRegistryData }) {
-  const [search, setSearch] = useState("");
+function resolveUpdater<T>(updater: Updater<T>, previous: T): T {
+  return typeof updater === "function" ? (updater as (value: T) => T)(previous) : updater;
+}
+
+export default function VehicleRegistryManager({ initialData, initialSearch = "" }: { initialData: VehicleRegistryData; initialSearch?: string }) {
+  const [search, setSearch] = useState(initialSearch);
   const [issuingCountry, setIssuingCountry] = useState("");
   const [categoryId, setCategoryId] = useState("");
   const [page, setPage] = useState(1);
-  const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<VehicleRecord | null>(null);
   const [classificationEditorOpen, setClassificationEditorOpen] = useState(false);
   const [classificationTargetId, setClassificationTargetId] = useState("");
@@ -47,13 +62,90 @@ export default function VehicleRegistryManager({ initialData }: { initialData: V
     resource: "vehicles",
     url: `/api/admin/vehicles?${params}`,
     filters: { search, issuingCountry, categoryId, page },
-    initialData: search === "" && !issuingCountry && !categoryId && page === 1 ? initialData : undefined,
+    initialData: search === initialSearch && !issuingCountry && !categoryId && page === 1 ? initialData : undefined,
   });
   const data = vehicleQuery.data ?? initialData;
   const loading = vehicleQuery.isFetching;
   const classificationMutation = useAdminResourceMutation(["vehicles", "vehicle-categories", "tax-rules", "operations"]);
   const classificationSaving = classificationMutation.isPending;
   const activeCategories = data.categories.filter((category) => category.active && category.group.active);
+  const pagination = useMemo<PaginationState>(() => ({ pageIndex: data.page - 1, pageSize: data.pageSize }), [data.page, data.pageSize]);
+  const columns = useMemo<ColumnDef<DataGridFeatures, VehicleRecord>[]>(() => [
+    {
+      accessorKey: "normalizedPlate",
+      header: "Registration plate",
+      size: 150,
+      minSize: 130,
+      cell: ({ row }) => <span className="font-mono font-semibold text-foreground">{row.original.normalizedPlate}</span>,
+      meta: { headerTitle: "Registration plate" },
+    },
+    {
+      accessorKey: "issuingCountry",
+      header: "Issuing country",
+      size: 130,
+      minSize: 110,
+      cell: ({ row }) => <span className="font-mono text-muted-foreground">{row.original.issuingCountry}</span>,
+      meta: { headerTitle: "Issuing country" },
+    },
+    {
+      accessorFn: (vehicle) => vehicle.category.name,
+      id: "category",
+      header: "Vehicle category",
+      size: 170,
+      minSize: 150,
+      cell: ({ row }) => <div className="flex min-w-0 flex-col gap-0.5"><span className="truncate font-medium">{row.original.category.name}</span><span className="truncate text-xs text-muted-foreground">{row.original.category.code}</span></div>,
+      meta: { headerTitle: "Vehicle category" },
+    },
+    {
+      accessorFn: (vehicle) => vehicle.category.group.name,
+      id: "group",
+      header: "Vehicle group",
+      size: 170,
+      minSize: 150,
+      cell: ({ row }) => <div className="flex min-w-0 flex-col gap-0.5"><span className="truncate">{row.original.category.group.name}</span><span className="truncate text-xs text-muted-foreground">{row.original.category.group.code}</span></div>,
+      meta: { headerTitle: "Vehicle group" },
+    },
+    {
+      accessorKey: "createdAt",
+      header: "Record created",
+      size: 145,
+      minSize: 130,
+      cell: ({ row }) => <time className="whitespace-nowrap text-muted-foreground" dateTime={row.original.createdAt}>{formatDate(row.original.createdAt)}</time>,
+      meta: { headerTitle: "Record created" },
+    },
+    {
+      accessorFn: (vehicle) => vehicle.category.active && vehicle.category.group.active,
+      id: "classification",
+      header: "Classification",
+      size: 125,
+      minSize: 110,
+      cell: ({ row }) => <Badge variant={row.original.category.active && row.original.category.group.active ? "success-light" : "warning-light"}>{row.original.category.active && row.original.category.group.active ? "Active" : "Inactive"}</Badge>,
+      meta: { headerTitle: "Classification" },
+    },
+    {
+      id: "details",
+      header: "Details",
+      size: 95,
+      minSize: 90,
+      enableSorting: false,
+      cell: ({ row }) => <Button aria-label={`View ${row.original.normalizedPlate} details`} onClick={() => setSelected(row.original)} size="sm" type="button" variant="outline"><Eye aria-hidden="true" />View</Button>,
+      meta: { headerTitle: "Details", headerClassName: "text-end [&>div]:justify-end", cellClassName: "text-end" },
+    },
+  ], []);
+  const table = useTable({
+    features: dataGridFeatures,
+    data: data.items,
+    columns,
+    getRowId: (vehicle) => vehicle.id,
+    manualPagination: true,
+    rowCount: data.total,
+    state: { pagination },
+    onPaginationChange: (updater) => {
+      const next = resolveUpdater(updater, pagination);
+      if (next.pageSize !== data.pageSize) return;
+      setPage(next.pageIndex + 1);
+    },
+  });
 
   function openClassificationEditor() {
     if (!selected) return;
@@ -86,50 +178,39 @@ export default function VehicleRegistryManager({ initialData }: { initialData: V
     }
   }
 
-  return <div className="space-y-5">
-    <header className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
-      <div><p className="text-[10px] font-semibold uppercase tracking-[0.17em] text-foreground">Registry</p><h2 className="mt-1.5 text-2xl font-semibold tracking-tight text-slate-950">Vehicle registry</h2><p className="mt-1.5 max-w-3xl text-sm leading-6 text-slate-500">Search vehicle records by plate, registration country and classification. This Central Admin view is read-only; operator vehicle registration is a separate workflow.</p></div>
+  return <div className="min-w-0 space-y-4">
+    <header className="space-y-1">
+      <h2 className="text-xl font-semibold tracking-tight text-foreground">Vehicle registry</h2>
+      <p className="max-w-3xl text-sm leading-6 text-muted-foreground">Search vehicle records by plate, registration country and classification. Operator vehicle registration is managed during an operation.</p>
     </header>
 
-    <section aria-label="Vehicle registry summary" className="grid gap-3 sm:grid-cols-3">
-      <SummaryCard icon={CarFront} label="Matching vehicle records" value={data.summary.totalVehicles} tone="blue" />
-      <SummaryCard icon={Layers3} label="Categories represented" value={data.summary.categoriesInUse} tone="green" />
-      <SummaryCard icon={Globe2} label="Registration countries" value={data.summary.countriesRepresented} tone="slate" />
-    </section>
+    <StatCardGroup>
+      <StatCard icon={CarFront} label="Matching vehicle records" value={data.summary.totalVehicles.toLocaleString()} detail="Current filters" />
+      <StatCard icon={Layers3} label="Categories represented" value={data.summary.categoriesInUse.toLocaleString()} detail="In registered vehicles" />
+      <StatCard icon={Globe2} label="Registration countries" value={data.summary.countriesRepresented.toLocaleString()} detail="In registered vehicles" />
+    </StatCardGroup>
 
-    {error || vehicleQuery.isError ? <Notice message={error ?? vehicleQuery.error?.message ?? "Vehicles could not be loaded."} onDismiss={() => setError(null)} tone="error" /> : null}
+    {vehicleQuery.isError ? <div className="flex items-center justify-between gap-3 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm" role="alert"><span>{vehicleQuery.error?.message ?? "Vehicles could not be loaded."}</span><Button onClick={() => void vehicleQuery.refetch()} size="sm" variant="outline">Retry</Button></div> : null}
 
-    <section aria-labelledby="vehicle-list-heading" className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-[0_4px_18px_-14px_rgba(15,23,42,0.3)]">
-      <div className="flex flex-col gap-3 border-b border-slate-100 p-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
-        <div><h3 className="text-sm font-semibold text-slate-900" id="vehicle-list-heading">Registered vehicles</h3><p className="mt-1 text-[11px] text-slate-500">{data.total} {data.total === 1 ? "record" : "records"} match these filters</p></div>
-        <div className="grid gap-2 sm:grid-cols-3">
-          <label className="relative block sm:w-[220px]"><span className="sr-only">Search normalized registration plate</span><Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" /><input className={inputClass + " pl-9 text-xs placeholder:text-slate-400"} onChange={(event) => { setSearch(event.target.value); setPage(1); }} placeholder="Search registration plate" type="search" value={search} /></label>
-          <label><span className="sr-only">Filter by registration country</span><select className={inputClass + " bg-white text-xs sm:w-[160px]"} onChange={(event) => { setIssuingCountry(event.target.value); setPage(1); }} value={issuingCountry}><option value="">All countries</option>{data.countries.map((country) => <option key={country} value={country}>{country}</option>)}</select></label>
-          <label><span className="sr-only">Filter by vehicle category</span><select className={inputClass + " bg-white text-xs sm:w-[205px]"} onChange={(event) => { setCategoryId(event.target.value); setPage(1); }} value={categoryId}><option value="">All categories</option>{data.categories.map((category) => <option key={category.id} value={category.id}>{category.name}{category.active && category.group.active ? "" : " · inactive"}</option>)}</select></label>
+    <Frame spacing="sm">
+      <FrameHeader className="flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <FrameTitle aria-level={2} role="heading">Registered vehicles</FrameTitle>
+          <p className="text-xs text-muted-foreground">{data.total.toLocaleString()} {data.total === 1 ? "record" : "records"} match these filters</p>
         </div>
-      </div>
-
-      <div className="overflow-x-auto"><table className="w-full min-w-[850px] text-left">
-        <thead className="bg-slate-50/80"><tr className="text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-400"><th className="px-5 py-3.5">Registration plate</th><th className="px-5 py-3.5">Issuing country</th><th className="px-5 py-3.5">Vehicle category</th><th className="px-5 py-3.5">Vehicle group</th><th className="px-5 py-3.5">Record created</th><th className="px-5 py-3.5">Classification</th><th className="px-5 py-3.5 text-right">Details</th></tr></thead>
-        <tbody className={loading ? "opacity-50 transition-opacity" : ""}>
-          {data.items.map((vehicle) => {
-            const classificationActive = vehicle.category.active && vehicle.category.group.active;
-            return <tr className="border-t border-slate-100 text-xs text-slate-700" key={vehicle.id}>
-              <td className="whitespace-nowrap px-5 py-3.5 font-mono font-semibold tracking-wide text-slate-800">{vehicle.normalizedPlate}</td>
-              <td className="px-5 py-3.5"><span className="rounded-md bg-slate-100 px-2 py-1 font-mono text-[10px] font-semibold text-slate-600">{vehicle.issuingCountry}</span></td>
-              <td className="px-5 py-3.5"><span className="block font-medium">{vehicle.category.name}</span><span className="mt-0.5 block text-[10px] text-slate-400">{vehicle.category.code}</span></td>
-              <td className="px-5 py-3.5"><span className="block">{vehicle.category.group.name}</span><span className="mt-0.5 block text-[10px] text-slate-400">{vehicle.category.group.code}</span></td>
-              <td className="whitespace-nowrap px-5 py-3.5 text-slate-500">{formatDate(vehicle.createdAt)}</td>
-              <td className="px-5 py-3.5"><span className={`rounded-full px-2.5 py-1 text-[10px] font-medium ${classificationActive ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-800"}`}>{classificationActive ? "Active" : "Inactive"}</span></td>
-              <td className="px-5 py-3.5 text-right"><button aria-label={`View ${vehicle.normalizedPlate} details`} className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 text-[11px] font-medium text-slate-600 hover:border-ring/30 hover:bg-sky-50 hover:text-foreground" onClick={() => setSelected(vehicle)} type="button"><Eye aria-hidden="true" className="size-3.5" />View</button></td>
-            </tr>;
-          })}
-          {data.items.length === 0 ? <tr><td className="px-5 py-16 text-center" colSpan={7}><span className="mx-auto flex size-10 items-center justify-center rounded-xl bg-slate-100 text-slate-500"><CarFront aria-hidden="true" className="size-5" /></span><p className="mt-3 text-sm font-semibold text-slate-800">No vehicle records found</p><p className="mt-1 text-xs text-slate-500">Adjust the filters or records will appear when operator vehicle registration is available.</p></td></tr> : null}
-        </tbody>
-      </table></div>
-      <Pagination page={data.page} pageCount={data.pageCount} loading={loading} onPageChange={setPage} />
-    </section>
-
+        <div className="grid w-full gap-2 sm:w-auto sm:grid-cols-[minmax(12rem,15rem)_10rem_13rem]">
+          <label className="relative block"><span className="sr-only">Search normalized registration plate</span><Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" /><Input className="pl-9" onChange={(event) => { setSearch(event.target.value); setPage(1); }} placeholder="Search registration plate" type="search" value={search} /></label>
+          <label><span className="sr-only">Filter by registration country</span><NativeSelect className="w-full" onChange={(event) => { setIssuingCountry(event.target.value); setPage(1); }} value={issuingCountry}><NativeSelectOption value="">All countries</NativeSelectOption>{data.countries.map((country) => <NativeSelectOption key={country} value={country}>{country}</NativeSelectOption>)}</NativeSelect></label>
+          <label><span className="sr-only">Filter by vehicle category</span><NativeSelect className="w-full" onChange={(event) => { setCategoryId(event.target.value); setPage(1); }} value={categoryId}><NativeSelectOption value="">All categories</NativeSelectOption>{data.categories.map((category) => <NativeSelectOption key={category.id} value={category.id}>{category.name}{category.active && category.group.active ? "" : " · inactive"}</NativeSelectOption>)}</NativeSelect></label>
+        </div>
+      </FrameHeader>
+      <FramePanel className="p-0">
+        {data.items.length === 0 && !loading ? <div className="flex min-h-40 flex-col items-center justify-center gap-2 px-4 text-center"><CarFront aria-hidden="true" className="size-5 text-muted-foreground" /><p className="text-sm font-medium">No vehicle records found</p><p className="text-sm text-muted-foreground">Adjust the filters or records will appear when an operator registers a vehicle.</p></div> : <DataGrid className="min-w-0" isLoading={loading} recordCount={data.total} table={table} tableLayout={{ dense: false, headerBackground: true, rowBorder: true, headerSticky: true }} tableClassNames={{ base: "min-w-[850px]", bodyRow: "[&>td]:py-3" }}>
+          <DataGridScrollArea orientation="horizontal"><DataGridTable /></DataGridScrollArea>
+          <DataGridPagination className="px-3" hideSizes />
+        </DataGrid>}
+      </FramePanel>
+    </Frame>
     {selected ? <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/45 p-4 backdrop-blur-[2px]" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelected(null); }}>
       <section aria-labelledby="vehicle-detail-title" aria-modal="true" className="my-auto w-full max-w-xl rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl sm:p-6" role="dialog">
         <div className="flex items-start justify-between gap-4"><div><p className="text-[10px] font-semibold uppercase tracking-[0.15em] text-foreground">Vehicle record</p><h3 className="mt-1 text-lg font-semibold text-slate-900" id="vehicle-detail-title">{selected.normalizedPlate}</h3><p className="mt-1 text-xs text-slate-500">Registration details on file</p></div><button aria-label="Close vehicle details" className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700" onClick={() => setSelected(null)} type="button"><X aria-hidden="true" className="size-4" /></button></div>
@@ -147,11 +228,11 @@ export default function VehicleRegistryManager({ initialData }: { initialData: V
 
     {selected && classificationEditorOpen ? <Dialog title="Reclassify vehicle" description="Choose the verified vehicle class. Provide the source used to confirm this change." onClose={() => { if (!classificationSaving) setClassificationEditorOpen(false); }}>
       <form className="mt-5 space-y-4" onSubmit={(event) => void changeClassification(event)}>
-        <div className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-3 text-xs text-slate-700"><span className="font-semibold">{selected.normalizedPlate}</span><span className="ml-2 text-slate-500">Current: {selected.category.group.name} · {selected.category.name}</span></div>
+        <div className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-3 text-xs text-slate-700"><span className="font-semibold">{selected.normalizedPlate}</span><span className="ml-2 text-slate-500">Current: {selected.category.group.name} Â· {selected.category.name}</span></div>
         <Field label="Verified vehicle classification" helper="Choose the specific class supported by the vehicle documents or inspection.">
           <select className={inputClass + " bg-white"} onChange={(event) => setClassificationTargetId(event.target.value)} required value={classificationTargetId}>
             <option disabled value="">Choose a classification</option>
-            {activeCategories.filter((category) => category.id !== selected.categoryId).map((category) => <option key={category.id} value={category.id}>{category.group.name} · {category.name}</option>)}
+            {activeCategories.filter((category) => category.id !== selected.categoryId).map((category) => <option key={category.id} value={category.id}>{category.group.name} Â· {category.name}</option>)}
           </select>
         </Field>
         <Field label="Reason and verification source" helper="Do not include personal or payment details.">

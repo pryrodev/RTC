@@ -18,3 +18,14 @@ export type OperatorGlobalSearchResponse = {
     };
   }>;
 };
+
+export type AdminSearchResult = { id: string; title: string; detail: string; href: string };
+
+export type AdminGlobalSearchResponse = {
+  vehicles: AdminSearchResult[];
+  operations: AdminSearchResult[];
+  payments: AdminSearchResult[];
+  borders: AdminSearchResult[];
+  staff: AdminSearchResult[];
+  devices: AdminSearchResult[];
+};

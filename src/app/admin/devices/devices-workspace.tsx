@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState, type FormEvent, type ReactNode } from "react";
-import { Check, ChevronLeft, ChevronRight, CirclePlus, Copy, MapPinned, Search, ShieldCheck, ShieldX, Smartphone, X, type LucideIcon } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, CirclePlus, Copy, KeyRound, MapPinned, Search, ShieldCheck, ShieldX, Smartphone, X, type LucideIcon } from "lucide-react";
 import BorderPostsManager, { type BorderPostPageData } from "../borders/border-posts-manager";
 import { notifyInfo, notifySuccess, notifyWarning } from "@/lib/notifications";
 import { useAdminResourceMutation } from "@/features/admin/shared/hooks/use-admin-resource-mutation";
@@ -30,18 +30,18 @@ type DevicePageData = {
   pageSize: number;
   pageCount: number;
 };
-type DevicesWorkspaceProps = { initialDevices: DevicePageData; initialBorders: BorderPostPageData };
+type DevicesWorkspaceProps = { initialDevices: DevicePageData; initialBorders: BorderPostPageData; initialSearch?: string };
 type Tab = "devices" | "borders";
-type IssuedCode = { value: string; label: string; serialNumber: string };
+type IssuedCode = { value: string; title: string; description: string };
 type RevokeTarget = Pick<DeviceRecord, "id" | "label" | "borderPost">;
 
 function formatDate(value: string) {
   return new Intl.DateTimeFormat("en", { day: "numeric", month: "short", year: "numeric" }).format(new Date(value));
 }
 
-export default function DevicesWorkspace({ initialDevices, initialBorders }: DevicesWorkspaceProps) {
-  const [tab, setTab] = useState<Tab>("borders");
-  const [search, setSearch] = useState("");
+export default function DevicesWorkspace({ initialDevices, initialBorders, initialSearch = "" }: DevicesWorkspaceProps) {
+  const [tab, setTab] = useState<Tab>(initialSearch ? "devices" : "borders");
+  const [search, setSearch] = useState(initialSearch);
   const [status, setStatus] = useState<"all" | "enrolled" | "approved" | "revoked">("all");
   const [page, setPage] = useState(1);
   const [createOpen, setCreateOpen] = useState(false);
@@ -52,6 +52,7 @@ export default function DevicesWorkspace({ initialDevices, initialBorders }: Dev
   const [assignmentTarget, setAssignmentTarget] = useState<{ device: DeviceRecord; borderPostId: string } | null>(null);
   const [issuedCode, setIssuedCode] = useState<IssuedCode | null>(null);
   const [revokeTarget, setRevokeTarget] = useState<RevokeTarget | null>(null);
+  const [reissueTarget, setReissueTarget] = useState<RevokeTarget | null>(null);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const params = useMemo(() => new URLSearchParams({ search, status, page: String(page) }), [page, search, status]);
@@ -59,7 +60,7 @@ export default function DevicesWorkspace({ initialDevices, initialBorders }: Dev
     resource: "devices",
     url: `/api/admin/devices?${params}`,
     filters: { search, status, page },
-    initialData: search === "" && status === "all" && page === 1 ? initialDevices : undefined,
+    initialData: search === initialSearch && status === "all" && page === 1 ? initialDevices : undefined,
   });
   const data = deviceQuery.data ?? initialDevices;
   const savingMutation = useAdminResourceMutation("devices");
@@ -91,7 +92,11 @@ export default function DevicesWorkspace({ initialDevices, initialBorders }: Dev
         return;
       }
       setCreateOpen(false);
-      setIssuedCode({ value: enrollment.activationCode, label: enrollment.device.label, serialNumber: enrollment.device.serialNumber });
+      setIssuedCode({
+        value: enrollment.activationCode,
+        title: "Device enrolled",
+        description: `${enrollment.device.label} (${enrollment.device.serialNumber}) is unassigned and awaiting approval.`,
+      });
       notifyInfo("Device enrolled. Approval is still required.");
       setPage(1);
     } catch (cause) {
@@ -107,6 +112,31 @@ export default function DevicesWorkspace({ initialDevices, initialBorders }: Dev
       notifySuccess(action === "approve" ? "Device approved." : "Device access revoked.");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "The device status could not be changed. Check your connection and try again.");
+    }
+  }
+
+  async function reissueActivationCode(device: RevokeTarget) {
+    setError(null);
+    try {
+      const result = await savingMutation.mutateAsync({
+        url: "/api/admin/devices",
+        method: "PATCH",
+        body: { id: device.id, action: "reissue-code" },
+      }) as { activationCode?: string; device?: { label: string; serialNumber: string | null } };
+      if (!result.activationCode || !result.device) {
+        setError("A new activation code could not be issued.");
+        return;
+      }
+      setReissueTarget(null);
+      setCopied(false);
+      setIssuedCode({
+        value: result.activationCode,
+        title: "New activation code",
+        description: `${result.device.label}${result.device.serialNumber ? ` (${result.device.serialNumber})` : ""} is re-enrolled and must be approved again before activation.`,
+      });
+      notifyInfo("New code issued. Approve the device before the operator activates it.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "A new activation code could not be issued.");
     }
   }
 
@@ -160,7 +190,7 @@ export default function DevicesWorkspace({ initialDevices, initialBorders }: Dev
             <SummaryCard icon={ShieldX} label="Revoked devices" value={data.summary.revoked} tone="slate" />
           </div>
 
-          {(error || deviceQuery.isError) && !createOpen && !issuedCode && !revokeTarget ? <Notice message={error ?? deviceQuery.error?.message ?? "Devices could not be loaded."} onDismiss={() => setError(null)} tone="error" /> : null}
+          {(error || deviceQuery.isError) && !createOpen && !issuedCode && !revokeTarget && !reissueTarget ? <Notice message={error ?? deviceQuery.error?.message ?? "Devices could not be loaded."} onDismiss={() => setError(null)} tone="error" /> : null}
 
           <section className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-[0_4px_18px_-14px_rgba(15,23,42,0.3)]" aria-labelledby="device-list-heading">
             <div className="flex flex-col gap-3 border-b border-slate-100 p-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
@@ -180,7 +210,7 @@ export default function DevicesWorkspace({ initialDevices, initialBorders }: Dev
                     <td className="px-5 py-4">{device.borderPost ? <><span className="block font-medium text-slate-700">{device.borderPost.name}</span><span className="mt-0.5 block text-[10px] text-slate-400">{device.borderPost.code}{device.borderPost.active ? "" : " · inactive"}</span></> : <span className="text-[11px] text-amber-700">Not assigned</span>}</td>
                     <td className="whitespace-nowrap px-5 py-4 text-slate-500">{formatDate(device.createdAt)}</td>
                     <td className="px-5 py-4"><StatusBadge status={device.status} /></td>
-                    <td className="px-5 py-4"><div className="flex items-center justify-end gap-2">{device.status !== "REVOKED" ? <button className="h-8 whitespace-nowrap rounded-lg border border-slate-200 px-2.5 text-[11px] font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-50" disabled={saving || data.borderPosts.length === 0} onClick={() => setAssignmentTarget({ device, borderPostId: data.borderPosts.some((border) => border.id === device.borderPost?.id) ? device.borderPost?.id ?? "" : data.borderPosts[0]?.id ?? "" })} type="button">{device.borderPost ? "Change border" : "Assign border"}</button> : null}{device.status === "ENROLLED" ? <button className="h-8 rounded-lg border border-emerald-200 px-2.5 text-[11px] font-medium text-emerald-700 hover:bg-emerald-50 disabled:opacity-50" disabled={saving || !device.borderPost?.active} onClick={() => void updateStatus(device, "approve")} title={device.borderPost?.active ? "Approve device" : "Assign it to an active border before approval"} type="button">Approve</button> : null}{device.status !== "REVOKED" ? <button className="h-8 rounded-lg border border-amber-200 px-2.5 text-[11px] font-medium text-amber-700 hover:bg-amber-50 disabled:opacity-50" disabled={saving} onClick={() => setRevokeTarget(device)} type="button">Revoke</button> : <span className="px-2 text-[11px] text-slate-400">No actions</span>}</div></td>
+                    <td className="px-5 py-4"><div className="flex items-center justify-end gap-2">{device.status !== "REVOKED" ? <button className="h-8 whitespace-nowrap rounded-lg border border-slate-200 px-2.5 text-[11px] font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-50" disabled={saving || data.borderPosts.length === 0} onClick={() => setAssignmentTarget({ device, borderPostId: data.borderPosts.some((border) => border.id === device.borderPost?.id) ? device.borderPost?.id ?? "" : data.borderPosts[0]?.id ?? "" })} type="button">{device.borderPost ? "Change border" : "Assign border"}</button> : null}{device.status === "ENROLLED" ? <button className="h-8 rounded-lg border border-emerald-200 px-2.5 text-[11px] font-medium text-emerald-700 hover:bg-emerald-50 disabled:opacity-50" disabled={saving || !device.borderPost?.active} onClick={() => void updateStatus(device, "approve")} title={device.borderPost?.active ? "Approve device" : "Assign it to an active border before approval"} type="button">Approve</button> : null}{device.status !== "REVOKED" ? <button className="h-8 rounded-lg border border-amber-200 px-2.5 text-[11px] font-medium text-amber-700 hover:bg-amber-50 disabled:opacity-50" disabled={saving} onClick={() => setRevokeTarget(device)} type="button">Revoke</button> : <button className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 px-2.5 text-[11px] font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-50" disabled={saving} onClick={() => { setError(null); setReissueTarget(device); }} title="Issue a new activation code and require approval again" type="button"><KeyRound aria-hidden="true" className="size-3.5" />Regenerate code</button>}</div></td>
                   </tr>)}
                   {data.items.length === 0 ? <tr><td className="px-5 py-14 text-center" colSpan={6}><span className="mx-auto flex size-10 items-center justify-center rounded-xl bg-slate-100 text-slate-500"><Smartphone aria-hidden="true" className="size-5" /></span><p className="mt-3 text-sm font-semibold text-slate-800">No devices found</p><p className="mt-1 text-xs text-slate-500">Adjust your search or create a device record.</p></td></tr> : null}
                 </tbody>
@@ -204,7 +234,7 @@ export default function DevicesWorkspace({ initialDevices, initialBorders }: Dev
         </form>
       </Dialog> : null}
 
-      {issuedCode ? <Dialog title="Device record created" description={`${issuedCode.label} (${issuedCode.serialNumber}) is unassigned and awaiting approval.`} onClose={() => { setIssuedCode(null); setCopied(false); setError(null); }}>
+      {issuedCode ? <Dialog title={issuedCode.title} description={issuedCode.description} onClose={() => { setIssuedCode(null); setCopied(false); setError(null); }}>
         <div className="mt-5 rounded-xl border border-amber-200 bg-amber-50 p-4"><p className="text-xs font-semibold text-amber-900">Copy this six-digit activation code now</p><p className="mt-1 text-[11px] leading-5 text-amber-800">This one-time code is shown only once. Share it securely with the operator after the device is approved. Never add it to a ticket or audit note.</p></div>
         <label className="mt-4 block"><span className="mb-1.5 block text-xs font-medium text-slate-700">One-time activation code</span><input autoFocus className="h-12 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-center font-mono text-xl font-semibold tracking-[0.35em] text-slate-800 outline-none focus:border-ring/60 focus:ring-4 focus:ring-ring/10" maxLength={6} onFocus={(event) => event.currentTarget.select()} readOnly value={issuedCode.value} /></label>
         {error ? <p className="mt-2 text-xs text-red-700" role="alert">{error}</p> : null}
@@ -222,6 +252,11 @@ export default function DevicesWorkspace({ initialDevices, initialBorders }: Dev
       {revokeTarget ? <Dialog title="Revoke device access?" description={`${revokeTarget.label} will no longer be able to access the operator workspace${revokeTarget.borderPost ? ` at ${revokeTarget.borderPost.name}` : ""}.`} onClose={() => { if (!saving) setRevokeTarget(null); }}>
         {error ? <p className="mt-4 text-xs text-red-700" role="alert">{error}</p> : null}
         <div className="mt-5 flex justify-end gap-2 border-t border-slate-100 pt-4"><button className="h-9 rounded-xl px-3 text-xs font-medium text-slate-600 hover:bg-slate-100" disabled={saving} onClick={() => setRevokeTarget(null)} type="button">Cancel</button><button className="h-9 rounded-xl bg-amber-600 px-4 text-xs font-semibold text-white hover:bg-amber-700 disabled:opacity-60" disabled={saving} onClick={() => void updateStatus(revokeTarget, "revoke")} type="button">{saving ? "Revoking…" : "Revoke device"}</button></div>
+      </Dialog> : null}
+
+      {reissueTarget ? <Dialog title="Regenerate device code?" description={`${reissueTarget.label} will be re-enrolled with a new one-time code. Any existing device credential will stop working, and this device must be approved again before activation.`} onClose={() => { if (!saving) setReissueTarget(null); }}>
+        {error ? <p className="mt-4 text-xs text-red-700" role="alert">{error}</p> : null}
+        <div className="mt-5 flex justify-end gap-2 border-t border-slate-100 pt-4"><button className="h-9 rounded-xl px-3 text-xs font-medium text-slate-600 hover:bg-slate-100" disabled={saving} onClick={() => setReissueTarget(null)} type="button">Cancel</button><button className="inline-flex h-9 items-center gap-2 rounded-xl bg-primary px-4 text-xs font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-60" disabled={saving} onClick={() => void reissueActivationCode(reissueTarget)} type="button"><KeyRound aria-hidden="true" className="size-3.5" />{saving ? "Generating…" : "Generate new code"}</button></div>
       </Dialog> : null}
     </div>
   );

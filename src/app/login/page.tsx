@@ -1,4 +1,5 @@
 import Image from "next/image";
+import { RtcBrandMark } from "@/components/brand/rtc-brand-mark";
 import { Card, CardContent } from "@/components/ui/card";
 import LoginBackground from "./login-background";
 import LoginForm from "./login-form";
@@ -9,8 +10,8 @@ export default function LoginPage() {
       <Card className="relative z-10 w-full max-w-5xl overflow-hidden p-0 shadow-sm">
         <CardContent className="grid p-0 md:grid-cols-2">
           <section className="flex min-w-0 flex-col justify-center gap-8 p-6 sm:p-8 lg:p-12">
-            <header className="flex flex-col gap-2">
-              <p className="text-sm font-semibold text-primary">RTC</p>
+            <header className="flex flex-col items-center gap-2 text-center">
+              <RtcBrandMark alt="RTC" className="rounded-xl" size={40} />
               <h1 className="text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
                 Staff sign in
               </h1>

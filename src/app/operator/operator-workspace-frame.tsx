@@ -10,7 +10,6 @@ import { getPageTitle } from "./operator-navigation";
 import { OperatorPageHeadingProvider, type OperatorPageHeading } from "./operator-page-heading";
 import { OperatorMobileNavigation, OperatorSidebar } from "./operator-sidebar";
 import type { OperatorShellProps } from "./operator-shell-types";
-import { useOperatorSignOut } from "./use-operator-sign-out";
 
 type OperatorWorkspaceFrameProps = Pick<OperatorShellProps, "children" | "user" | "borderName" | "deviceLabel" | "twoFactorEnabled">;
 
@@ -25,7 +24,6 @@ export default function OperatorWorkspaceFrame({
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [pageHeading, setPageHeading] = useState<OperatorPageHeading>(null);
-  const { isSigningOut, signOut } = useOperatorSignOut();
   const hasAuthorizedDevice = Boolean(borderName && deviceLabel);
 
   function toggleNavigation() {
@@ -53,9 +51,7 @@ export default function OperatorWorkspaceFrame({
                 pageDescription={pageHeading?.description}
                 user={user}
                 hasAuthorizedDevice={hasAuthorizedDevice}
-                isSigningOut={isSigningOut}
                 onToggleNavigation={toggleNavigation}
-                onSignOut={() => void signOut()}
               />
               <main className="flex w-full flex-1 flex-col py-4 px-6">
                 {hasAuthorizedDevice ? children : <DeviceActivationForm twoFactorEnabled={twoFactorEnabled} />}

@@ -23,6 +23,7 @@ export const activateDeviceSchema = z.object({
 export const updateDeviceSchema = z.discriminatedUnion("action", [
   z.object({ id: z.uuid(), action: z.literal("approve") }),
   z.object({ id: z.uuid(), action: z.literal("revoke") }),
+  z.object({ id: z.uuid(), action: z.literal("reissue-code") }),
   z.object({ id: z.uuid(), action: z.literal("assign"), borderPostId: z.uuid() }),
 ]);
 

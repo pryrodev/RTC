@@ -132,6 +132,10 @@ export async function createDevice(input: CreateDeviceInput, actorUserId: string
 export async function updateDevice(input: UpdateDeviceInput, actorUserId: string) {
   const data = updateDeviceSchema.parse(input);
 
+  if (data.action === "reissue-code") {
+    return reissueDeviceActivationCode(data.id, actorUserId);
+  }
+
   return prisma.$transaction(async (transaction) => {
     const device = await transaction.device.findUnique({
       where: { id: data.id },
@@ -255,6 +259,56 @@ export async function updateDevice(input: UpdateDeviceInput, actorUserId: string
         lastSeenAt: updated.lastSeenAt?.toISOString() ?? null,
         revokedAt: updated.revokedAt?.toISOString() ?? null,
       },
+    };
+  });
+}
+
+async function reissueDeviceActivationCode(id: string, actorUserId: string) {
+  return prisma.$transaction(async (transaction) => {
+    const device = await transaction.device.findUnique({
+      where: { id },
+      select: { id: true, label: true, serialNumber: true, status: true, borderPostId: true },
+    });
+    if (!device) {
+      const error = new Error("Device not found.") as Error & { code: string };
+      error.code = "NOT_FOUND";
+      throw error;
+    }
+    if (device.status !== DeviceStatus.REVOKED) {
+      const error = new Error("A new activation code can only be issued to a revoked device.") as Error & { code: string };
+      error.code = "INVALID_TRANSITION";
+      throw error;
+    }
+
+    let { credential, credentialHash } = createDeviceActivationCode();
+    while (await transaction.device.findUnique({ where: { credentialHash }, select: { id: true } })) {
+      ({ credential, credentialHash } = createDeviceActivationCode());
+    }
+
+    const reactivated = await transaction.device.updateMany({
+      where: { id: device.id, status: DeviceStatus.REVOKED },
+      data: { credentialHash, status: DeviceStatus.ENROLLED, revokedAt: null },
+    });
+    if (reactivated.count !== 1) {
+      const error = new Error("This device changed while a new code was being issued. Refresh and try again.") as Error & { code: string };
+      error.code = "INVALID_TRANSITION";
+      throw error;
+    }
+
+    await transaction.auditLog.create({
+      data: {
+        actorUserId,
+        borderPostId: device.borderPostId,
+        action: "DEVICE_ACTIVATION_CODE_REISSUED",
+        targetType: "DEVICE",
+        targetId: device.id,
+        summary: "Re-enrolled a revoked device with a new activation code; approval is required again.",
+      },
+    });
+
+    return {
+      device: { id: device.id, label: device.label, serialNumber: device.serialNumber, status: DeviceStatus.ENROLLED },
+      activationCode: credential,
     };
   });
 }
