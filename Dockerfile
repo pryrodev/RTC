@@ -2,6 +2,7 @@
 
 FROM node:24-bookworm-slim AS base
 WORKDIR /app
+ENV COREPACK_HOME=/corepack
 RUN apt-get update && apt-get install -y --no-install-recommends \
       python3 python3-venv libgl1 libglib2.0-0 libgomp1 \
     && rm -rf /var/lib/apt/lists/*
@@ -9,7 +10,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 FROM base AS deps
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN --mount=type=cache,id=rtc-pnpm-store,target=/pnpm/store \
-    corepack enable && pnpm install --frozen-lockfile \
+    corepack enable && corepack install --global pnpm@11.22.0 && pnpm install --frozen-lockfile \
       --store-dir=/pnpm/store \
       --network-concurrency=8 \
       --fetch-retries=5 \
@@ -21,6 +22,7 @@ RUN --mount=type=cache,id=rtc-uv-store,target=/root/.cache/uv \
 
 FROM base AS builder
 ENV NEXT_TELEMETRY_DISABLED=1
+COPY --from=deps /corepack /corepack
 COPY --from=deps /app/node_modules ./node_modules
 COPY --from=deps /app/ocr-worker/.venv ./ocr-worker/.venv
 COPY . .
