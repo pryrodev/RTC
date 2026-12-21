@@ -3,7 +3,7 @@ name = "rtc-local-ocr-worker"
 version = "0.1.0"
 description = "Local FastALPR worker for the RTC Next.js OCR adapter"
 requires-python = ">=3.10,<3.14"
-dependencies = ["fast-alpr[onnx]==0.4.0", "paddleocr==3.5.0", "paddlepaddle==3.2.0"]
+dependencies = ["fast-alpr[onnx]==0.4.0", "paddleocr==3.5.0", "paddlepaddle==3.2.0", "opencv-python-headless==4.10.0.84"]
 
 [[tool.uv.index]]
 name = "paddle-cpu"
