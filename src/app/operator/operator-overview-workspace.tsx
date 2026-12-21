@@ -163,13 +163,13 @@ export default function OperatorOverviewWorkspace({ scope, borderName }: Props) 
       {!workflowOpen && overviewQuery.isError ? <Frame spacing="sm" role="alert"><FramePanel className="flex min-h-20 items-center justify-between gap-3"><p className="text-sm text-foreground">Overview data could not be loaded.</p><Button onClick={() => void overviewQuery.refetch()} size="sm" variant="outline">Retry</Button></FramePanel></Frame> : null}
 
       {!workflowOpen ? <Frame spacing="sm">
-        <FrameHeader className="flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <FrameHeader className="flex-row items-center justify-between gap-3">
           <div className="flex min-w-0 flex-col gap-0.5">
             <FrameTitle aria-level={2} role="heading">Recent operations</FrameTitle>
             {recentOperations.length ? <p className="text-xs text-muted-foreground">Latest {recentOperations.length} records</p> : null}
           </div>
-          <div className="flex w-full flex-col gap-2 min-[480px]:w-auto min-[480px]:flex-row">
-            <Button className="w-full min-[480px]:w-auto" nativeButton={false} render={<Link href="/operator/history" />} size="sm" variant="outline"><History />History</Button>
+          <div className="flex shrink-0 items-center gap-2">
+            <Button className="w-auto" nativeButton={false} render={<Link href="/operator/history" />} size="sm" variant="outline"><History />History</Button>
             <Button aria-controls="operator-start-operation" aria-expanded={workflowOpen} className="hidden w-full sm:inline-flex sm:w-auto" onClick={startWorkflow} size="sm" type="button">New operation<ArrowRight /></Button>
           </div>
         </FrameHeader>

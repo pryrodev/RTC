@@ -53,6 +53,7 @@ export default function VehicleScanWorkspace({ scope, embedded = false, onOperat
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   const [imageIsPlateCrop, setImageIsPlateCrop] = useState(false);
   const [plate, setPlate] = useState("");
+  const [debouncedPlate, setDebouncedPlate] = useState("");
   const [country, setCountry] = useState("");
   const [registryLookupRequested, setRegistryLookupRequested] = useState(false);
   const [candidates, setCandidates] = useState<PlateCandidate[]>([]);
@@ -62,8 +63,18 @@ export default function VehicleScanWorkspace({ scope, embedded = false, onOperat
   const [notice, setNotice] = useState("");
   const readPlateMutation = useReadPlate();
   const busy = readPlateMutation.isPending;
-  const registryLookupEnabled = registryLookupRequested && /^[A-Za-z0-9\s-]{2,40}$/.test(plate.trim());
-  const registryLookup = useOperatorVehicles(scope, { search: plate, exact: true }, { enabled: registryLookupEnabled });
+  useEffect(() => {
+    const delay = source === "OCR" || !detailsDialogOpen ? 0 : 300;
+    const nextPlate = detailsDialogOpen || source === "OCR" ? plate : "";
+    const timeout = window.setTimeout(() => setDebouncedPlate(nextPlate), delay);
+    return () => window.clearTimeout(timeout);
+  }, [detailsDialogOpen, plate, source]);
+  const lookupPlate = source === "OCR" ? plate : debouncedPlate;
+  const validLookupPlate = /^[A-Za-z0-9\s-]{2,40}$/.test(lookupPlate.trim());
+  const validCurrentPlate = /^[A-Za-z0-9\s-]{2,40}$/.test(plate.trim());
+  const plateLookupWaiting = source === "MANUAL" && detailsDialogOpen && validCurrentPlate && lookupPlate !== plate;
+  const registryLookupEnabled = validLookupPlate && (source === "OCR" ? registryLookupRequested : detailsDialogOpen && lookupPlate === plate);
+  const registryLookup = useOperatorVehicles(scope, { search: lookupPlate, exact: true }, { enabled: registryLookupEnabled });
   const registryMatches = registryLookup.data?.items ?? [];
   const matchedCountry = registryLookupEnabled && registryLookup.isSuccess && registryMatches.length === 1 ? registryMatches[0]!.issuingCountry : "";
   const resolvedCountry = country || matchedCountry;
@@ -468,14 +479,14 @@ export default function VehicleScanWorkspace({ scope, embedded = false, onOperat
             {source === "OCR" && candidates.length > 1 ? <div className="flex flex-col gap-2"><p className="text-sm font-medium">Detected plates</p><div className="flex flex-wrap gap-2">{candidates.map((candidate, index) => <Button aria-pressed={selectedCandidate === index} key={`${candidate.plate}-${index}`} onClick={() => selectCandidate(index)} size="sm" type="button" variant={selectedCandidate === index ? "secondary" : "outline"}>{candidate.plate}</Button>)}</div></div> : null}
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="registration-plate">Plate number</Label>
-              <Input autoComplete="off" autoFocus className="font-mono text-lg font-semibold uppercase" id="registration-plate" maxLength={40} onBlur={() => setRegistryLookupRequested(true)} onChange={(event) => changePlate(event.target.value)} required value={plate} />
+              <Input autoComplete="off" autoFocus className="font-mono text-lg font-semibold uppercase" id="registration-plate" maxLength={40} onChange={(event) => changePlate(event.target.value)} required value={plate} />
             </div>
-            {registryLookupEnabled && registryLookup.isFetching ? <p className="text-sm text-muted-foreground" role="status">Checking the vehicle registry…</p> : null}
+            {plateLookupWaiting || (registryLookupEnabled && registryLookup.isFetching) ? <p className="text-sm text-muted-foreground" role="status">Checking the vehicle registry…</p> : null}
             {registryLookupEnabled && registryLookup.isError ? <div className="flex flex-wrap items-center gap-2 text-sm text-destructive" role="alert"><span>Could not check the registry.</span><Button onClick={() => void registryLookup.refetch()} size="sm" type="button" variant="outline">Retry</Button></div> : null}
-            {registryLookup.isSuccess && countryMatch ? <div aria-live="polite" className="flex flex-col gap-1"><p className="text-sm font-medium">Registered vehicle found</p><p className="text-sm text-muted-foreground">{countryMatch.category.group.name} · {countryMatch.category.name}</p><div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">{countryMatch.grossWeight ? <span>Gross weight: {countryMatch.grossWeight} t</span> : null}{countryMatch.axleCount ? <span>Axles: {countryMatch.axleCount}</span> : null}{countryMatch.seatingCapacity ? <span>Seats: {countryMatch.seatingCapacity}</span> : null}{countryMatch.vehicleUsage ? <span>Usage: {countryMatch.vehicleUsage}</span> : null}{countryMatch.trailerConfiguration ? <span>Trailer: {countryMatch.trailerConfiguration}</span> : null}</div></div> : null}
-            {registryLookup.isSuccess && registryMatches.length > 1 && !country ? <p className="text-sm text-muted-foreground">More than one country record matches. Choose the correct country.</p> : null}
-            {registryLookup.isSuccess && registryMatches.length === 0 ? <p className="text-sm text-muted-foreground">No registry match. Choose the country to use if this vehicle needs registration.</p> : null}
-            {registryLookup.isSuccess && registryMatches.length > 0 && country && !countryMatch ? <p className="text-sm text-muted-foreground">No vehicle is registered under this country. Check the country or continue to registration.</p> : null}
+            {registryLookupEnabled && registryLookup.isSuccess && countryMatch ? <div aria-live="polite" className="flex flex-col gap-1"><p className="text-sm font-medium">Registered vehicle found</p><p className="text-sm text-muted-foreground">{countryMatch.category.group.name} · {countryMatch.category.name}</p><div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">{countryMatch.grossWeight ? <span>Gross weight: {countryMatch.grossWeight} t</span> : null}{countryMatch.axleCount ? <span>Axles: {countryMatch.axleCount}</span> : null}{countryMatch.seatingCapacity ? <span>Seats: {countryMatch.seatingCapacity}</span> : null}{countryMatch.vehicleUsage ? <span>Usage: {countryMatch.vehicleUsage}</span> : null}{countryMatch.trailerConfiguration ? <span>Trailer: {countryMatch.trailerConfiguration}</span> : null}</div></div> : null}
+            {registryLookupEnabled && registryLookup.isSuccess && registryMatches.length > 1 && !country ? <p className="text-sm text-muted-foreground">More than one country record matches. Choose the correct country.</p> : null}
+            {registryLookupEnabled && registryLookup.isSuccess && registryMatches.length === 0 ? <p className="text-sm text-muted-foreground">No registry match. Choose the country to use if this vehicle needs registration.</p> : null}
+            {registryLookupEnabled && registryLookup.isSuccess && registryMatches.length > 0 && country && !countryMatch ? <p className="text-sm text-muted-foreground">No vehicle is registered under this country. Check the country or continue to registration.</p> : null}
             <CountrySelect id="registration-country" onValueChange={setCountry} value={resolvedCountry} />
             <DialogFooter>
               <Button onClick={() => setDetailsDialogOpen(false)} type="button" variant="outline">Cancel</Button>
