@@ -3,11 +3,23 @@ from __future__ import annotations
 import base64
 import json
 import os
+import re
 import sys
 from contextlib import redirect_stdout
 from statistics import mean
 
 MAX_IMAGE_BYTES = 8 * 1024 * 1024
+
+
+def safe_diagnostic(error: Exception) -> str:
+    detail = f"{type(error).__name__}: {error}"
+    detail = re.sub(r"https?://\S+", "[remote URL]", detail)
+    detail = re.sub(
+        r"(?i)(token|password|secret|api[_-]?key)(\s*[=:]\s*)[^\s,;]+",
+        r"\1\2[redacted]",
+        detail,
+    )
+    return detail[:500]
 
 
 def write_message(payload: dict[str, object]) -> None:
@@ -40,11 +52,12 @@ try:
                 providers=["CPUExecutionProvider"],
             )
             alpr = ALPR(detector=detector, ocr=ocr)
-except Exception:
+except Exception as error:
     write_message(
         {
             "type": "startup_error",
             "message": "Local OCR could not load. Run `uv sync --project ocr-worker` and check that model downloads are available.",
+            "diagnostic": safe_diagnostic(error),
         }
     )
     raise SystemExit(1)
@@ -195,11 +208,12 @@ for raw_line in sys.stdin:
             )
 
         write_message({"type": "result", "id": request_id, "task": task, "candidates": candidates})
-    except Exception:
+    except Exception as error:
         write_message(
             {
                 "type": "error",
                 **({"id": request_id} if isinstance(request_id, str) else {}),
                 "message": "Local OCR could not process this image.",
+                **({"diagnostic": safe_diagnostic(error)} if task == "warm_document" else {}),
             }
         )

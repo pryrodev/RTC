@@ -19,7 +19,7 @@ type Detection = { text_prediction?: { text?: unknown; confidence?: unknown }; b
 
 type FastAlprCandidate = { plate: unknown; confidence?: unknown; boundingBox?: { x?: unknown; y?: unknown; width?: unknown; height?: unknown } };
 type FastAlprTask = "recognize" | "recognize_crop" | "detect" | "document" | "warm_document";
-type FastAlprMessage = { type: "ready" } | { type: "startup_error"; message?: unknown } | { type: "result"; id: string; task?: unknown; candidates?: unknown; regions?: unknown; lines?: unknown } | { type: "error"; id?: string; message?: unknown };
+type FastAlprMessage = { type: "ready" } | { type: "startup_error"; message?: unknown; diagnostic?: unknown } | { type: "result"; id: string; task?: unknown; candidates?: unknown; regions?: unknown; lines?: unknown } | { type: "error"; id?: string; message?: unknown; diagnostic?: unknown };
 
 class LocalOcrError extends Error {
   code = "OCR_LOCAL_UNAVAILABLE";
@@ -159,6 +159,7 @@ function startFastAlprWorker(): FastAlprWorker {
       return;
     }
     if (message.type === "startup_error") {
+      if (typeof message.diagnostic === "string") console.error("[ocr:worker] startup diagnostic", message.diagnostic);
       const error = new LocalOcrError(typeof message.message === "string" ? message.message : "Local OCR could not start.");
       rejectReady(error);
       rejectWorker(worker, error);
@@ -172,6 +173,7 @@ function startFastAlprWorker(): FastAlprWorker {
     if (message.type === "result") {
       request.resolve(request.task === "detect" ? message.regions : request.task === "document" || request.task === "warm_document" ? message.lines : message.candidates);
     } else {
+      if (request.task === "warm_document" && typeof message.diagnostic === "string") console.error("[ocr:document] warm-up diagnostic", message.diagnostic);
       request.reject(new LocalOcrError(typeof message.message === "string" ? message.message : "Local OCR could not process this image."));
     }
   });
