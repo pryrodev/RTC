@@ -30,6 +30,10 @@ export async function POST(request: Request) {
   } catch (error) {
     const code = typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
     const message = error instanceof Error ? error.message : "Document scanning is unavailable.";
+    console.error("[ocr:document] request failed", {
+      name: error instanceof Error ? error.name : "UnknownError",
+      code: typeof code === "string" && /^[A-Z0-9_]{1,64}$/.test(code) ? code : "OCR_ERROR",
+    });
     const status = code === "INVALID_IMAGE_TYPE" || code === "INVALID_IMAGE_SIZE" || code === "INVALID_IMAGE_CONTENT" || code === "INVALID_IMAGE_DIMENSIONS" ? 422 : 503;
     return Response.json({ error: status === 503 ? "Document scanning is unavailable. Enter the details manually and try another image if needed." : message, code: typeof code === "string" ? code : "OCR_ERROR" }, { status, headers: noStoreHeaders });
   }

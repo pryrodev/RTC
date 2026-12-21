@@ -58,7 +58,17 @@ export function DriverMovementDialog({ open, direction, editing, busy, readOnly,
       form.set("documentType", documentType);
       form.set("image", file);
       const response = await fetch("/api/operator/ocr/document", { method: "POST", body: form, cache: "no-store", signal: controller.signal });
-      const result = await response.json() as { fullName?: unknown; documentNumber?: unknown; error?: unknown };
+      const body = await response.text();
+      let result: { fullName?: unknown; documentNumber?: unknown; error?: unknown };
+      try {
+        const parsed: unknown = JSON.parse(body);
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("Invalid response shape.");
+        result = parsed as typeof result;
+      } catch {
+        throw new Error(response.ok
+          ? "Document scan returned an unreadable response. Enter the details manually or try again."
+          : `Document scanning is unavailable (HTTP ${response.status}). Enter the details manually or try again.`);
+      }
       if (!response.ok) throw new Error(typeof result.error === "string" ? result.error : "Document scan could not be completed.");
       if (typeof result.fullName === "string" && result.fullName) setFullName(result.fullName);
       if (typeof result.documentNumber === "string" && result.documentNumber) setDocumentNumber(result.documentNumber);
