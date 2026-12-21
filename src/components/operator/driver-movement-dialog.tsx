@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, Camera, FileImage, LoaderCircle, RotateCcw } from "lucide-react";
+import { ArrowLeft, ArrowRight, Camera, FileImage, LoaderCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -129,7 +129,6 @@ export function DriverMovementDialog({ open, direction, editing, busy, readOnly,
               <input accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={(event) => { const file = event.currentTarget.files?.[0]; if (file) void scanDocument(file); }} ref={galleryInput} type="file" />
               <Button disabled={busy || scanning} onClick={() => cameraInput.current?.click()} type="button" variant="outline">{scanning ? <LoaderCircle className="animate-spin" /> : <Camera />}Scan document</Button>
               <Button disabled={busy || scanning} onClick={() => galleryInput.current?.click()} type="button" variant="outline"><FileImage />Choose photo</Button>
-              {scanComplete ? <Button disabled={busy || scanning} onClick={() => { setError(""); cameraInput.current?.click(); }} size="icon" type="button" variant="ghost" aria-label="Scan another photo"><RotateCcw /></Button> : null}
             </div>
             {scanning ? <p className="text-sm text-muted-foreground" role="status">Reading document on this server…</p> : scanComplete ? <p className="text-xs text-muted-foreground">Check and correct every field. The document photo is discarded after scanning.</p> : <p className="text-xs text-muted-foreground">Take a photo or choose one from the gallery. Only the fields you confirm are recorded.</p>}
             <div className="grid gap-3 sm:grid-cols-2">
