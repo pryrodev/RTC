@@ -20,7 +20,6 @@ export function CountrySelect({ id, value, onValueChange }: { id: string; value:
           ))}
         </SelectContent>
       </Select>
-      <p className="text-xs text-muted-foreground">Country name is shown; its two-letter code is saved.</p>
     </div>
   );
 }

@@ -5,7 +5,7 @@ import { ocrImageLimits } from "@/modules/ocr/schema";
 
 const mediaTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
 
-export async function validateAndPrepareImage(file: File) {
+export async function validateAndPrepareImage(file: File, options: { preserveText?: boolean } = {}) {
   if (!mediaTypes.has(file.type)) throw Object.assign(new Error("Choose a JPEG, PNG or WebP image."), { code: "INVALID_IMAGE_TYPE" });
   if (file.size === 0 || file.size > ocrImageLimits.maxBytes) throw Object.assign(new Error("The image must be smaller than 8 MB."), { code: "INVALID_IMAGE_SIZE" });
 
@@ -18,9 +18,16 @@ export async function validateAndPrepareImage(file: File) {
     throw Object.assign(new Error("Use a clear image between 320 × 160 and 40 megapixels."), { code: "INVALID_IMAGE_DIMENSIONS" });
   }
 
-  // Decode, orient and re-encode to reject malformed payloads and strip metadata before transfer.
+  // Decode and orient to reject malformed payloads and strip metadata before transfer.
+  if (options.preserveText) {
+    const lossless = await sharp(input, { failOn: "error", limitInputPixels: ocrImageLimits.maxPixels })
+      .rotate().png({ compressionLevel: 9, adaptiveFiltering: true }).toBuffer();
+    if (lossless.length <= ocrImageLimits.maxBytes) {
+      return { bytes: lossless, mimeType: "image/png" as const, width, height };
+    }
+  }
   const normalized = await sharp(input, { failOn: "error", limitInputPixels: ocrImageLimits.maxPixels })
-    .rotate().jpeg({ quality: 90, mozjpeg: true }).toBuffer();
+    .rotate().jpeg({ quality: options.preserveText ? 100 : 90, mozjpeg: true }).toBuffer();
   return { bytes: normalized, mimeType: "image/jpeg" as const, width, height };
 }
 

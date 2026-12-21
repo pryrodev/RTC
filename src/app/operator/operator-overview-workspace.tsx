@@ -133,13 +133,10 @@ export default function OperatorOverviewWorkspace({ scope, borderName }: Props) 
       {workflowOpen ? <header className="flex flex-col gap-4">
         <div className="flex justify-end">
           <div className="flex shrink-0 flex-col items-end gap-2 min-[480px]:flex-row min-[480px]:items-center">
-            <Button className="w-auto" nativeButton={false} render={<Link href="/operator/history" />} size="lg" variant="outline">
-              <History />History
-            </Button>
             {operationStarted ? (
               <Badge aria-label="Operation in progress" className="gap-1.5 px-2.5" radius="full" size="lg" variant="primary-light"><span aria-hidden="true" className="size-1.5 rounded-full bg-current" />In progress</Badge>
             ) : (
-              <Button className="w-auto" onClick={closeWorkflow} size="lg" type="button" variant="outline"><ArrowLeft />Back to overview</Button>
+              <Button className="h-auto w-auto px-0 text-base" onClick={closeWorkflow} size="lg" type="button" variant="link"><ArrowLeft />Back to overview</Button>
             )}
           </div>
         </div>

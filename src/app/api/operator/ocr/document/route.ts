@@ -24,7 +24,9 @@ export async function POST(request: Request) {
   if (!parsedType.success || !(file instanceof File)) return Response.json({ error: "Choose a national ID or passport image." }, { status: 400, headers: noStoreHeaders });
 
   try {
-    const image = await validateAndPrepareImage(file);
+    // Identity text is small and dense. Preserve the decoded pixels losslessly
+    // where the normalized image still fits the request limit.
+    const image = await validateAndPrepareImage(file, { preserveText: true });
     const result = await ocrProvider.recognizeDocument({ ...image, documentType: parsedType.data });
     return Response.json({
       fullName: result.fullName ?? "",

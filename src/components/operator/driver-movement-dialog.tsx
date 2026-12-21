@@ -148,7 +148,6 @@ export function DriverMovementDialog({ open, direction, editing, busy, readOnly,
           </div>
         ) : (
           <div className="flex flex-col gap-3">
-            <div className="rounded-md border border-border bg-muted/40 p-3 text-sm"><p className="font-medium">{fullName}</p><p className="mt-1 text-muted-foreground">{documentType === "PASSPORT" ? "Passport" : "National ID"} · {documentNumber} · {issuingCountry}</p>{dateOfBirth || sex || placeOfIssue || nationality || issuingState || issuingAuthority ? <p className="mt-1 text-muted-foreground">{dateOfBirth ? `Born ${dateOfBirth}` : ""}{sex ? `${dateOfBirth ? " · " : ""}${sex}` : ""}{placeOfIssue ? `${dateOfBirth || sex ? " · " : ""}${placeOfIssue}` : ""}{nationality ? ` · Nationality ${nationality}` : ""}{issuingState ? ` · Issuing state ${issuingState}` : ""}{issuingAuthority ? ` · Authority ${issuingAuthority}` : ""}</p> : null}</div>
             <Label>Driver signature</Label>
             <SignaturePad onValueChange={setSignatureStrokes} value={signatureStrokes} className="relative block min-h-40 overflow-hidden rounded-lg border border-input bg-background text-foreground">
               <SignaturePadControls className="end-2 top-2"><SignaturePadUndo /><SignaturePadClear /></SignaturePadControls>

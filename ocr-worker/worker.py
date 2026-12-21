@@ -87,7 +87,25 @@ def enhance_document_contrast(image: np.ndarray) -> np.ndarray:
     return cv2.cvtColor(cv2.merge((enhanced, channel_a, channel_b)), cv2.COLOR_LAB2BGR)
 
 
-def read_document_lines(document_ocr: object, image: np.ndarray) -> list[str]:
+def prepare_document_image(image: np.ndarray) -> np.ndarray:
+    height, width = image.shape[:2]
+    longest_side = max(height, width)
+    if longest_side < 1600:
+        scale = min(1600 / longest_side, (16_000_000 / (height * width)) ** 0.5)
+        image = cv2.resize(image, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
+    return enhance_document_contrast(image)
+
+
+def national_id_detail_crops(image: np.ndarray) -> list[np.ndarray]:
+    """Enlarge small identity fields that OCR misses on a low-resolution ID scan."""
+    height, width = image.shape[:2]
+    number_row = image[int(height * 0.84):int(height * 0.99), int(width * 0.03):int(width * 0.99)]
+    date_row = image[int(height * 0.42):int(height * 0.59), int(width * 0.32):int(width * 0.84)]
+    sex_row = image[int(height * 0.56):int(height * 0.74), int(width * 0.32):int(width * 0.62)]
+    return [crop for crop in (number_row, date_row, sex_row) if crop.size]
+
+
+def read_document_lines(document_ocr: object, image: np.ndarray) -> list[dict[str, object]]:
     results = document_ocr.predict(image)
     for result in results[:1]:
         output = getattr(result, "json", None)
@@ -97,8 +115,24 @@ def read_document_lines(document_ocr: object, image: np.ndarray) -> list[str]:
         if not isinstance(details, dict):
             continue
         text_lines = details.get("rec_texts", [])
+        text_boxes = details.get("rec_boxes", [])
         if isinstance(text_lines, list):
-            return [item.strip()[:200] for item in text_lines if isinstance(item, str) and item.strip()][:150]
+            records: list[dict[str, object]] = []
+            for index, item in enumerate(text_lines[:150]):
+                if not isinstance(item, str) or not item.strip():
+                    continue
+                record: dict[str, object] = {"text": item.strip()[:200]}
+                if isinstance(text_boxes, (list, np.ndarray)) and index < len(text_boxes):
+                    box = text_boxes[index]
+                    if hasattr(box, "tolist"):
+                        box = box.tolist()
+                    if isinstance(box, (list, tuple)) and len(box) >= 4:
+                        try:
+                            record["box"] = [float(coordinate) for coordinate in box[:4]]
+                        except (TypeError, ValueError):
+                            pass
+                records.append(record)
+            return records
     return []
 
 
@@ -161,8 +195,8 @@ for raw_line in sys.stdin:
                         text_det_limit_side_len=1600,
                         text_det_limit_type="max",
                         device="cpu",
-                        use_doc_orientation_classify=True,
-                        use_doc_unwarping=True,
+                        use_doc_orientation_classify=False,
+                        use_doc_unwarping=False,
                         use_textline_orientation=True,
                     )
             write_message({"type": "result", "id": request_id, "task": task, "lines": []})
@@ -198,17 +232,20 @@ for raw_line in sys.stdin:
                         text_det_limit_side_len=1600,
                         text_det_limit_type="max",
                         device="cpu",
-                        use_doc_orientation_classify=True,
-                        use_doc_unwarping=True,
+                        use_doc_orientation_classify=False,
+                        use_doc_unwarping=False,
                         use_textline_orientation=True,
                     )
                 line_sets: list[list[str]] = []
                 if task == "document":
                     document_crop = detect_document_crop(image)
                     if document_crop is not None:
-                        line_sets.append(read_document_lines(document_ocr, enhance_document_contrast(document_crop)))
+                        line_sets.append(read_document_lines(document_ocr, prepare_document_image(document_crop)))
                 else:
-                    line_sets.append(read_document_lines(document_ocr, enhance_document_contrast(image)))
+                    if document_type == "NATIONAL_ID":
+                        for detail_crop in national_id_detail_crops(image):
+                            line_sets.append(read_document_lines(document_ocr, prepare_document_image(detail_crop)))
+                    line_sets.append(read_document_lines(document_ocr, prepare_document_image(image)))
             write_message({"type": "result", "id": request_id, "task": task, "lineSets": line_sets})
             continue
         if task == "detect":
