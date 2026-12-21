@@ -145,7 +145,7 @@ for raw_line in sys.stdin:
         request = json.loads(raw_line)
         request_id = request.get("id")
         task = request.get("task", "recognize")
-        if not isinstance(request_id, str) or task not in ("recognize", "recognize_crop", "detect", "document", "warm_document"):
+        if not isinstance(request_id, str) or task not in ("recognize", "recognize_crop", "detect", "document", "document_original", "warm_document"):
             raise ValueError("Invalid worker request.")
 
         if task == "warm_document":
@@ -158,7 +158,7 @@ for raw_line in sys.stdin:
                         ocr_version="PP-OCRv5",
                         text_detection_model_name="PP-OCRv5_mobile_det",
                         text_recognition_model_name="PP-OCRv5_mobile_rec",
-                        text_det_limit_side_len=1216,
+                        text_det_limit_side_len=1600,
                         text_det_limit_type="max",
                         device="cpu",
                         use_doc_orientation_classify=True,
@@ -169,7 +169,7 @@ for raw_line in sys.stdin:
             continue
 
         encoded = request.get("imageBase64")
-        if not isinstance(encoded, str) or task not in ("recognize", "recognize_crop", "detect", "document"):
+        if not isinstance(encoded, str) or task not in ("recognize", "recognize_crop", "detect", "document", "document_original"):
             raise ValueError("Invalid worker request.")
 
         image_bytes = base64.b64decode(encoded, validate=True)
@@ -182,7 +182,7 @@ for raw_line in sys.stdin:
             raise ValueError("Image decode failed.")
 
         height, width = image.shape[:2]
-        if task == "document":
+        if task in ("document", "document_original"):
             document_type = request.get("documentType")
             if document_type not in ("NATIONAL_ID", "PASSPORT"):
                 raise ValueError("Invalid document type.")
@@ -195,7 +195,7 @@ for raw_line in sys.stdin:
                         ocr_version="PP-OCRv5",
                         text_detection_model_name="PP-OCRv5_mobile_det",
                         text_recognition_model_name="PP-OCRv5_mobile_rec",
-                        text_det_limit_side_len=1216,
+                        text_det_limit_side_len=1600,
                         text_det_limit_type="max",
                         device="cpu",
                         use_doc_orientation_classify=True,
@@ -203,13 +203,12 @@ for raw_line in sys.stdin:
                         use_textline_orientation=True,
                     )
                 line_sets: list[list[str]] = []
-                document_crop = detect_document_crop(image)
-                if document_crop is not None:
-                    crop_lines = read_document_lines(document_ocr, enhance_document_contrast(document_crop))
-                    if crop_lines:
-                        line_sets.append(crop_lines)
-                if not line_sets:
-                    line_sets.append(read_document_lines(document_ocr, image))
+                if task == "document":
+                    document_crop = detect_document_crop(image)
+                    if document_crop is not None:
+                        line_sets.append(read_document_lines(document_ocr, enhance_document_contrast(document_crop)))
+                else:
+                    line_sets.append(read_document_lines(document_ocr, enhance_document_contrast(image)))
             write_message({"type": "result", "id": request_id, "task": task, "lineSets": line_sets})
             continue
         if task == "detect":

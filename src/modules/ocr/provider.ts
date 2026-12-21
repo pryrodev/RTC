@@ -18,7 +18,7 @@ export type OcrProvider = {
 type Detection = { text_prediction?: { text?: unknown; confidence?: unknown }; bounding_box?: { points?: Array<{ x?: unknown; y?: unknown }> } };
 
 type FastAlprCandidate = { plate: unknown; confidence?: unknown; boundingBox?: { x?: unknown; y?: unknown; width?: unknown; height?: unknown } };
-type FastAlprTask = "recognize" | "recognize_crop" | "detect" | "document" | "warm_document";
+type FastAlprTask = "recognize" | "recognize_crop" | "detect" | "document" | "document_original" | "warm_document";
 type FastAlprMessage = { type: "ready" } | { type: "startup_error"; message?: unknown; diagnostic?: unknown } | { type: "result"; id: string; task?: unknown; candidates?: unknown; regions?: unknown; lines?: unknown; lineSets?: unknown } | { type: "error"; id?: string; message?: unknown; diagnostic?: unknown };
 
 class LocalOcrError extends Error {
@@ -104,9 +104,25 @@ export function extractDocumentFields(value: unknown, documentType: OcrDocumentT
     return undefined;
   };
   let fullName = readLabeled(/\b(?:amazina|names?|full\s+name|given\s+names|surname|name\s+of\s+holder|holder\s+name)\b/i);
-  let documentNumber = readLabeled(documentType === "PASSPORT"
+  const documentNumberLabel = documentType === "PASSPORT"
     ? /\b(?:passport\s*(?:no|number)?|document\s*(?:no|number))\b/i
-    : /\b(?:indangamuntu|national\s+id(?!entity)(?:\s*(?:no\.?|number))?|national\s+identity\s*(?:no\.?|number)|identity\s*(?:no\.?|number)|document\s*(?:no\.?|number)|id\s*(?:no\.?|number))\b/i);
+    : /\b(?:indangamuntu|national\s+id(?!entity)(?:\s*(?:no\.?|number))?|national\s+identity\s*(?:no\.?|number)|identity\s*(?:no\.?|number)|document\s*(?:no\.?|number)|id\s*(?:no\.?|number))\b/i;
+  let documentNumber = readLabeled(documentNumberLabel);
+  if (documentType === "NATIONAL_ID") {
+    const labelIndex = lines.findIndex((line) => documentNumberLabel.test(line));
+    const candidateLines = labelIndex < 0 ? [] : lines.slice(labelIndex, labelIndex + 3).map((line, offset) => {
+      if (offset === 0) {
+        const matches = [...line.matchAll(new RegExp(documentNumberLabel.source, "ig"))];
+        const lastMatch = matches.at(-1);
+        return lastMatch ? line.slice(lastMatch.index! + lastMatch[0].length).replace(/^\s*[\/:#.-]?\s*/, "") : "";
+      }
+      return /^[\d\s./-]+$/.test(line) ? line : "";
+    });
+    const numericCandidate = candidateLines
+      .map((candidate) => candidate.replace(/\D/g, ""))
+      .find((candidate) => candidate.length >= 10 && candidate.length <= 32);
+    if (numericCandidate) documentNumber = numericCandidate;
+  }
   const rawDateOfBirth = readLabeled(/\b(?:itariki\s+yavutseho|date\s+of\s+birth|birth\s+date)\b/i);
   const dateMatch = rawDateOfBirth?.match(/(?:^|\D)(\d{4})[./-](\d{1,2})[./-](\d{1,2})(?:\D|$)|(?:^|\D)(\d{1,2})[./-](\d{1,2})[./-](\d{4})(?:\D|$)/);
   let dateOfBirth: string | undefined;
@@ -220,7 +236,7 @@ function startFastAlprWorker(): FastAlprWorker {
     if (!request) return;
     worker.pending.delete(message.id);
     if (message.type === "result") {
-      request.resolve(request.task === "detect" ? message.regions : request.task === "document" || request.task === "warm_document" ? message.lineSets ?? message.lines : message.candidates);
+      request.resolve(request.task === "detect" ? message.regions : request.task === "document" || request.task === "document_original" || request.task === "warm_document" ? message.lineSets ?? message.lines : message.candidates);
     } else {
       if (request.task === "warm_document" && typeof message.diagnostic === "string") console.error("[ocr:document] warm-up diagnostic", message.diagnostic);
       request.reject(new LocalOcrError(typeof message.message === "string" ? message.message : "Local OCR could not process this image."));
@@ -420,6 +436,19 @@ export const ocrProvider: OcrProvider = {
   },
   async recognizeDocument({ bytes, documentType }) {
     const fields = await runFastAlpr(bytes, "document", (value) => extractDocumentFields(value, documentType), documentType);
+    const requiredFields: Array<keyof OcrDocumentFields> = documentType === "NATIONAL_ID"
+      ? ["fullName", "documentNumber", "dateOfBirth", "placeOfIssue", "sex"]
+      : ["fullName", "documentNumber", "nationality", "issuingState", "sex"];
+    if (requiredFields.some((key) => !fields[key])) {
+      try {
+        const fallback = await runFastAlpr(bytes, "document_original", (value) => extractDocumentFields(value, documentType), documentType);
+        for (const [key, value] of Object.entries(fallback) as Array<[keyof OcrDocumentFields, string | undefined]>) {
+          if (!fields[key] && value) Object.assign(fields, { [key]: value });
+        }
+      } catch (error) {
+        if (!Object.values(fields).some(Boolean)) throw error;
+      }
+    }
     return { ...fields, provider: "paddleocr-local", model: "PP-OCRv5" };
   },
 };
