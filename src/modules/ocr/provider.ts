@@ -8,7 +8,7 @@ import { getServerEnv } from "@/lib/env";
 import type { OcrPlateCandidate, OcrPlateRegion, OcrPlateResult } from "@/modules/ocr/schema";
 
 export type OcrDocumentType = "NATIONAL_ID" | "PASSPORT";
-export type OcrDocumentFields = { fullName?: string; documentNumber?: string };
+export type OcrDocumentFields = { fullName?: string; documentNumber?: string; dateOfBirth?: string; placeOfIssue?: string; sex?: "M" | "F" | "X"; nationality?: string; issuingState?: string; issuingAuthority?: string };
 export type OcrProvider = {
   recognizePlate(input: { bytes: Buffer; mimeType: string; plateCrop?: boolean }): Promise<OcrPlateResult>;
   detectPlateRegions(input: { bytes: Buffer }): Promise<OcrPlateRegion[] | null>;
@@ -77,7 +77,7 @@ function normalizeFastAlprRegions(value: unknown): OcrPlateRegion[] {
   });
 }
 
-function extractDocumentFields(value: unknown, documentType: OcrDocumentType): OcrDocumentFields {
+export function extractDocumentFields(value: unknown, documentType: OcrDocumentType): OcrDocumentFields {
   if (!Array.isArray(value)) throw new LocalOcrError("Document OCR returned an invalid response.");
   const lines = value.flatMap((line) => typeof line === "string" ? [line.trim().replace(/\s+/g, " ")] : []).filter(Boolean).slice(0, 150);
   const readLabeled = (labels: RegExp) => {
@@ -85,18 +85,41 @@ function extractDocumentFields(value: unknown, documentType: OcrDocumentType): O
       const line = lines[index]!;
       const match = line.match(labels);
       if (!match) continue;
-      const inline = line.slice(match.index! + match[0].length).replace(/^\s*[:#-]?\s*/, "").trim();
+      const matches = [...line.matchAll(new RegExp(labels.source, labels.flags.includes("g") ? labels.flags : `${labels.flags}g`))];
+      const lastMatch = matches.at(-1) ?? match;
+      const inline = line.slice(lastMatch.index! + lastMatch[0].length).replace(/^\s*[\/:#.-]?\s*/, "").trim();
       const candidate = inline || lines[index + 1] || "";
       if (candidate && candidate.length <= 160) return candidate;
     }
     return undefined;
   };
-  let fullName = readLabeled(/\b(?:full\s+name|given\s+names|surname|name\s+of\s+holder|holder\s+name)\b/i);
+  let fullName = readLabeled(/\b(?:amazina|names?|full\s+name|given\s+names|surname|name\s+of\s+holder|holder\s+name)\b/i);
   let documentNumber = readLabeled(documentType === "PASSPORT"
     ? /\b(?:passport\s*(?:no|number)?|document\s*(?:no|number))\b/i
-    : /\b(?:national\s*id|identity\s*(?:card|document)?|document\s*(?:no|number)|id\s*(?:no|number))\b/i);
+    : /\b(?:indangamuntu|national\s*id(?:\s*(?:no\.?|number))?|identity\s*(?:card|document)?|document\s*(?:no|number)|id\s*(?:no|number))\b/i);
+  const rawDateOfBirth = readLabeled(/\b(?:itariki\s+yavutseho|date\s+of\s+birth|birth\s+date)\b/i);
+  const dateMatch = rawDateOfBirth?.match(/(?:^|\D)(\d{4})[./-](\d{1,2})[./-](\d{1,2})(?:\D|$)|(?:^|\D)(\d{1,2})[./-](\d{1,2})[./-](\d{4})(?:\D|$)/);
+  let dateOfBirth: string | undefined;
+  if (dateMatch) {
+    const year = Number(dateMatch[1] ?? dateMatch[6]);
+    const month = Number(dateMatch[2] ?? dateMatch[5]);
+    const day = Number(dateMatch[3] ?? dateMatch[4]);
+    const date = new Date(Date.UTC(year, month - 1, day));
+    if (date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day) {
+      dateOfBirth = `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+    }
+  }
+  const rawSex = readLabeled(/\b(?:igitsina|sex)\b/i)?.toUpperCase() ?? "";
+  let sex: OcrDocumentFields["sex"] = /\b(?:M|MALE|GABO)\b/.test(rawSex) ? "M" : /\b(?:F|FEMALE|GORE)\b/.test(rawSex) ? "F" : /\bX\b/.test(rawSex) ? "X" : undefined;
+  const placeOfIssue = readLabeled(/\b(?:aho\s+yatangiwe|place\s+of\s+issue|issued\s+at)\b/i)?.replace(/\s+/g, " ").slice(0, 120);
+  let nationality: string | undefined;
+  let issuingState: string | undefined;
+  const issuingAuthority = documentType === "PASSPORT"
+    ? readLabeled(/\b(?:issuing\s+authority|authority|authorit(?:y|é))\b/i)?.replace(/\s+/g, " ").slice(0, 120)
+    : undefined;
   if (documentType === "PASSPORT") {
     const normalized = lines.map((line) => line.replace(/\s/g, ""));
+    const mrzFirstLine = normalized.find((line) => /^P<[A-Z]{3}/.test(line));
     const mrzName = normalized.find((line) => /^P<[A-Z]{3}[A-Z<]+<<[A-Z<]+/.test(line));
     if (mrzName) {
       const [surnamePart, givenPart] = mrzName.slice(5).split("<<");
@@ -104,12 +127,28 @@ function extractDocumentFields(value: unknown, documentType: OcrDocumentType): O
       const given = (givenPart ?? "").replaceAll("<", " ").trim();
       if (!fullName && surname && given) fullName = `${given} ${surname}`.replace(/\s+/g, " ");
     }
-    const mrzDocumentLine = normalized.find((line) => /^[A-Z0-9<]{9}[0-9][A-Z]{3}/.test(line));
+    const mrzDocumentLine = normalized.find((line) => /^[A-Z0-9<]{9}[0-9][A-Z<]{3}[0-9]{6}[0-9][MF<]/.test(line));
     if (!documentNumber && mrzDocumentLine) documentNumber = mrzDocumentLine.slice(0, 9).replaceAll("<", "").trim() || undefined;
+    const mrzIssuingState = mrzFirstLine?.slice(2, 5);
+    if (mrzIssuingState && /^[A-Z]{3}$/.test(mrzIssuingState)) issuingState = mrzIssuingState;
+    const mrzNationality = mrzDocumentLine?.slice(10, 13);
+    if (mrzNationality && /^[A-Z]{3}$/.test(mrzNationality)) nationality = mrzNationality;
+    if (!sex && mrzDocumentLine) {
+      const mrzSex = mrzDocumentLine[20];
+      if (mrzSex === "M" || mrzSex === "F") {
+        sex = mrzSex;
+      }
+    }
   }
   return {
     ...(fullName ? { fullName: fullName.replace(/\s+/g, " ").slice(0, 160) } : {}),
     ...(documentNumber ? { documentNumber: documentNumber.toUpperCase().replace(/[^A-Z0-9 -]/g, "").slice(0, 64) } : {}),
+    ...(dateOfBirth ? { dateOfBirth } : {}),
+    ...(placeOfIssue ? { placeOfIssue } : {}),
+    ...(sex ? { sex } : {}),
+    ...(nationality ? { nationality } : {}),
+    ...(issuingState ? { issuingState } : {}),
+    ...(issuingAuthority ? { issuingAuthority } : {}),
   };
 }
 

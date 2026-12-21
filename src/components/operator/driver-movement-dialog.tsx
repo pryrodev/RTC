@@ -14,6 +14,12 @@ export type DriverMovementRecord = {
   fullName: string;
   documentType: "NATIONAL_ID" | "PASSPORT";
   documentNumber: string;
+  dateOfBirth?: string;
+  placeOfIssue?: string;
+  sex?: "M" | "F" | "X";
+  nationality?: string;
+  issuingState?: string;
+  issuingAuthority?: string;
   issuingCountry: string;
   signatureStrokes: SignaturePadStroke[];
 };
@@ -37,6 +43,12 @@ export function DriverMovementDialog({ open, direction, editing, busy, readOnly,
   const [documentType, setDocumentType] = useState<DriverMovementRecord["documentType"]>("NATIONAL_ID");
   const [fullName, setFullName] = useState("");
   const [documentNumber, setDocumentNumber] = useState("");
+  const [dateOfBirth, setDateOfBirth] = useState("");
+  const [placeOfIssue, setPlaceOfIssue] = useState("");
+  const [sex, setSex] = useState<"M" | "F" | "X" | "">("");
+  const [nationality, setNationality] = useState("");
+  const [issuingState, setIssuingState] = useState("");
+  const [issuingAuthority, setIssuingAuthority] = useState("");
   const [issuingCountry, setIssuingCountry] = useState("");
   const [signatureStrokes, setSignatureStrokes] = useState<SignaturePadStroke[]>([]);
   const [scanning, setScanning] = useState(false);
@@ -46,7 +58,7 @@ export function DriverMovementDialog({ open, direction, editing, busy, readOnly,
   function clearForm() {
     scanController.current?.abort();
     scanController.current = null;
-    setStep(1); setDocumentType("NATIONAL_ID"); setFullName(""); setDocumentNumber(""); setIssuingCountry(""); setSignatureStrokes([]); setScanning(false); setError(""); setScanComplete(false);
+    setStep(1); setDocumentType("NATIONAL_ID"); setFullName(""); setDocumentNumber(""); setDateOfBirth(""); setPlaceOfIssue(""); setSex(""); setNationality(""); setIssuingState(""); setIssuingAuthority(""); setIssuingCountry(""); setSignatureStrokes([]); setScanning(false); setError(""); setScanComplete(false);
   }
 
   async function scanDocument(file: File) {
@@ -59,7 +71,7 @@ export function DriverMovementDialog({ open, direction, editing, busy, readOnly,
       form.set("image", file);
       const response = await fetch("/api/operator/ocr/document", { method: "POST", body: form, cache: "no-store", signal: controller.signal });
       const body = await response.text();
-      let result: { fullName?: unknown; documentNumber?: unknown; error?: unknown };
+      let result: { fullName?: unknown; documentNumber?: unknown; dateOfBirth?: unknown; placeOfIssue?: unknown; sex?: unknown; nationality?: unknown; issuingState?: unknown; issuingAuthority?: unknown; error?: unknown };
       try {
         const parsed: unknown = JSON.parse(body);
         if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("Invalid response shape.");
@@ -72,8 +84,14 @@ export function DriverMovementDialog({ open, direction, editing, busy, readOnly,
       if (!response.ok) throw new Error(typeof result.error === "string" ? result.error : "Document scan could not be completed.");
       if (typeof result.fullName === "string" && result.fullName) setFullName(result.fullName);
       if (typeof result.documentNumber === "string" && result.documentNumber) setDocumentNumber(result.documentNumber);
+      if (typeof result.dateOfBirth === "string" && result.dateOfBirth) setDateOfBirth(result.dateOfBirth);
+      if (typeof result.placeOfIssue === "string" && result.placeOfIssue) setPlaceOfIssue(result.placeOfIssue);
+      if (result.sex === "M" || result.sex === "F" || result.sex === "X") setSex(result.sex);
+      if (typeof result.nationality === "string" && result.nationality) setNationality(result.nationality);
+      if (typeof result.issuingState === "string" && result.issuingState) setIssuingState(result.issuingState);
+      if (typeof result.issuingAuthority === "string" && result.issuingAuthority) setIssuingAuthority(result.issuingAuthority);
       setScanComplete(true);
-      if (!result.fullName && !result.documentNumber) setError("No fields were read clearly. Enter them from the document or try a clearer photo.");
+      if (!result.fullName && !result.documentNumber && !result.dateOfBirth && !result.placeOfIssue && !result.sex && !result.nationality && !result.issuingState && !result.issuingAuthority) setError("No fields were read clearly. Enter them from the document or try a clearer photo.");
     } catch (cause) {
       if (!(cause instanceof DOMException && cause.name === "AbortError")) setError(cause instanceof Error ? cause.message : "Document scan could not be completed.");
     } finally {
@@ -85,10 +103,11 @@ export function DriverMovementDialog({ open, direction, editing, busy, readOnly,
 
   function confirm() {
     if (!fullName.trim() || !documentNumber.trim() || !issuingCountry || signatureStrokes.length === 0) return;
-    onConfirm({ fullName: fullName.trim(), documentType, documentNumber: documentNumber.trim().toUpperCase(), issuingCountry, signatureStrokes });
+    onConfirm({ fullName: fullName.trim(), documentType, documentNumber: documentNumber.trim().toUpperCase(), ...(dateOfBirth ? { dateOfBirth } : {}), ...(placeOfIssue.trim() ? { placeOfIssue: placeOfIssue.trim() } : {}), ...(sex ? { sex } : {}), ...(nationality.trim() ? { nationality: nationality.trim().toUpperCase() } : {}), ...(issuingState.trim() ? { issuingState: issuingState.trim().toUpperCase() } : {}), ...(issuingAuthority.trim() ? { issuingAuthority: issuingAuthority.trim() } : {}), issuingCountry, signatureStrokes });
   }
 
-  const detailsReady = fullName.trim().length >= 2 && documentNumber.trim().length >= 3 && Boolean(issuingCountry);
+  const detailsReady = fullName.trim().length >= 2 && documentNumber.trim().length >= 3 && Boolean(issuingCountry)
+    && (documentType !== "NATIONAL_ID" || (Boolean(dateOfBirth) && Boolean(placeOfIssue.trim()) && Boolean(sex)));
   const signatureReady = signatureStrokes.length > 0;
 
   return (
@@ -104,7 +123,7 @@ export function DriverMovementDialog({ open, direction, editing, busy, readOnly,
         ) : step === 1 ? (
           <div className="flex flex-col gap-4">
             <div className="flex flex-col gap-1.5"><Label htmlFor="operation-movement">Movement</Label><Select disabled={busy || scanning} items={[{ value: "ENTRY", label: "Entry" }, { value: "EXIT", label: "Exit" }]} onValueChange={(value) => onDirectionChange(value === "EXIT" ? "EXIT" : "ENTRY")} value={direction}><SelectTrigger className="w-full" id="operation-movement"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="ENTRY">Entry</SelectItem><SelectItem value="EXIT">Exit</SelectItem></SelectContent></Select></div>
-            <div className="flex flex-col gap-1.5"><Label htmlFor="driver-document-type">Driver document</Label><Select disabled={busy || scanning} items={[{ value: "NATIONAL_ID", label: "National ID" }, { value: "PASSPORT", label: "Passport" }]} onValueChange={(value) => { setDocumentType(value === "PASSPORT" ? "PASSPORT" : "NATIONAL_ID"); setFullName(""); setDocumentNumber(""); setScanComplete(false); }} value={documentType}><SelectTrigger className="w-full" id="driver-document-type"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="NATIONAL_ID">National ID</SelectItem><SelectItem value="PASSPORT">Passport</SelectItem></SelectContent></Select></div>
+            <div className="flex flex-col gap-1.5"><Label htmlFor="driver-document-type">Driver document</Label><Select disabled={busy || scanning} items={[{ value: "NATIONAL_ID", label: "National ID" }, { value: "PASSPORT", label: "Passport" }]} onValueChange={(value) => { setDocumentType(value === "PASSPORT" ? "PASSPORT" : "NATIONAL_ID"); setFullName(""); setDocumentNumber(""); setDateOfBirth(""); setPlaceOfIssue(""); setSex(""); setNationality(""); setIssuingState(""); setIssuingAuthority(""); setScanComplete(false); }} value={documentType}><SelectTrigger className="w-full" id="driver-document-type"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="NATIONAL_ID">National ID</SelectItem><SelectItem value="PASSPORT">Passport</SelectItem></SelectContent></Select></div>
             <div className="flex flex-wrap gap-2">
               <input accept="image/jpeg,image/png,image/webp" capture="environment" className="sr-only" onChange={(event) => { const file = event.currentTarget.files?.[0]; if (file) void scanDocument(file); }} ref={cameraInput} type="file" />
               <input accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={(event) => { const file = event.currentTarget.files?.[0]; if (file) void scanDocument(file); }} ref={galleryInput} type="file" />
@@ -117,12 +136,20 @@ export function DriverMovementDialog({ open, direction, editing, busy, readOnly,
               <div className="flex flex-col gap-1.5 sm:col-span-2"><Label htmlFor="driver-full-name">Full name</Label><Input autoComplete="off" id="driver-full-name" maxLength={160} onChange={(event) => setFullName(event.target.value)} placeholder="Enter the name shown on the document" value={fullName} /></div>
               <div className="flex flex-col gap-1.5"><Label htmlFor="driver-document-number">Document number</Label><Input autoComplete="off" id="driver-document-number" maxLength={64} onChange={(event) => setDocumentNumber(event.target.value.toUpperCase())} placeholder="Enter the document number" value={documentNumber} /></div>
               <CountrySelect id="driver-issuing-country" onValueChange={setIssuingCountry} value={issuingCountry} />
+              <div className="flex flex-col gap-1.5"><Label htmlFor="driver-date-of-birth">Date of birth{documentType === "PASSPORT" ? " (if shown)" : ""}</Label><Input autoComplete="bday" id="driver-date-of-birth" max={new Date().toISOString().slice(0, 10)} onChange={(event) => setDateOfBirth(event.target.value)} type="date" value={dateOfBirth} /></div>
+              <div className="flex flex-col gap-1.5"><Label htmlFor="driver-sex">Sex shown on document{documentType === "PASSPORT" ? " (if shown)" : ""}</Label><Select onValueChange={(value) => setSex(value === "M" || value === "F" || value === "X" ? value : "")} value={sex}><SelectTrigger className="w-full" id="driver-sex"><SelectValue placeholder="Choose" /></SelectTrigger><SelectContent><SelectItem value="M">M</SelectItem><SelectItem value="F">F</SelectItem><SelectItem value="X">X</SelectItem></SelectContent></Select></div>
+              <div className="flex flex-col gap-1.5 sm:col-span-2"><Label htmlFor="driver-place-of-issue">Place of issue{documentType === "PASSPORT" ? " (if shown)" : ""}</Label><Input autoComplete="off" id="driver-place-of-issue" maxLength={120} onChange={(event) => setPlaceOfIssue(event.target.value)} placeholder="Enter the place shown on the document" value={placeOfIssue} /></div>
+              {documentType === "PASSPORT" ? <>
+                <div className="flex flex-col gap-1.5"><Label htmlFor="driver-nationality">Nationality (passport code)</Label><Input autoComplete="off" id="driver-nationality" maxLength={3} onChange={(event) => setNationality(event.target.value.toUpperCase())} placeholder="3-letter code" value={nationality} /></div>
+                <div className="flex flex-col gap-1.5"><Label htmlFor="driver-issuing-state">Issuing state (passport code)</Label><Input autoComplete="off" id="driver-issuing-state" maxLength={3} onChange={(event) => setIssuingState(event.target.value.toUpperCase())} placeholder="3-letter code" value={issuingState} /></div>
+                <div className="flex flex-col gap-1.5 sm:col-span-2"><Label htmlFor="driver-issuing-authority">Issuing authority (if shown)</Label><Input autoComplete="off" id="driver-issuing-authority" maxLength={120} onChange={(event) => setIssuingAuthority(event.target.value)} placeholder="Enter the authority shown on the passport" value={issuingAuthority} /></div>
+              </> : null}
             </div>
             {error ? <p className="rounded-md border border-amber-500/30 bg-amber-500/5 p-3 text-sm text-foreground" role="status">{error}</p> : null}
           </div>
         ) : (
           <div className="flex flex-col gap-3">
-            <div className="rounded-md border border-border bg-muted/40 p-3 text-sm"><p className="font-medium">{fullName}</p><p className="mt-1 text-muted-foreground">{documentType === "PASSPORT" ? "Passport" : "National ID"} · {documentNumber} · {issuingCountry}</p></div>
+            <div className="rounded-md border border-border bg-muted/40 p-3 text-sm"><p className="font-medium">{fullName}</p><p className="mt-1 text-muted-foreground">{documentType === "PASSPORT" ? "Passport" : "National ID"} · {documentNumber} · {issuingCountry}</p>{dateOfBirth || sex || placeOfIssue || nationality || issuingState || issuingAuthority ? <p className="mt-1 text-muted-foreground">{dateOfBirth ? `Born ${dateOfBirth}` : ""}{sex ? `${dateOfBirth ? " · " : ""}${sex}` : ""}{placeOfIssue ? `${dateOfBirth || sex ? " · " : ""}${placeOfIssue}` : ""}{nationality ? ` · Nationality ${nationality}` : ""}{issuingState ? ` · Issuing state ${issuingState}` : ""}{issuingAuthority ? ` · Authority ${issuingAuthority}` : ""}</p> : null}</div>
             <Label>Driver signature</Label>
             <SignaturePad onValueChange={setSignatureStrokes} value={signatureStrokes} className="relative block min-h-40 overflow-hidden rounded-lg border border-input bg-background text-foreground">
               <SignaturePadControls className="end-2 top-2"><SignaturePadUndo /><SignaturePadClear /></SignaturePadControls>

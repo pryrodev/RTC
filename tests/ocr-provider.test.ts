@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { extractPlateCandidates } from "@/modules/ocr/provider";
+import { extractDocumentFields, extractPlateCandidates } from "@/modules/ocr/provider";
 
 function detection(text: string, x: number, confidence?: number) {
   return {
@@ -26,5 +26,47 @@ describe("NVIDIA OCR plate candidate extraction", () => {
 
   it("does not treat ordinary words or digit-only text as plate candidates", () => {
     expect(extractPlateCandidates([detection("RWANDA", 0.1, 0.99), detection("2026", 0.4, 0.99)])).toEqual([]);
+  });
+});
+
+describe("PaddleOCR document field extraction", () => {
+  it("extracts the requested fields from bilingual Rwanda national ID labels", () => {
+    const result = extractDocumentFields([
+      "Amazina / Names",
+      "Alice Example",
+      "Itariki yavutseho / Date of Birth",
+      "1985/04/03",
+      "Igitsina / Sex",
+      "Gore / F",
+      "Aho yatangiwe / Place of Issue",
+      "Kigali",
+      "Indangamuntu / National ID No. 1234567890123456",
+    ], "NATIONAL_ID");
+
+    expect(result).toEqual({
+      fullName: "Alice Example",
+      documentNumber: "1234567890123456",
+      dateOfBirth: "1985-04-03",
+      placeOfIssue: "Kigali",
+      sex: "F",
+    });
+  });
+
+  it("extracts passport data from the MRZ and the printed authority field", () => {
+    const result = extractDocumentFields([
+      "P<UTOERIKSSON<<ANNA<MARIA<<<<<<<<<<<<<<<<<<<<",
+      "L898902C36UTO7408122F1204159ZE184226B<<<<<<10",
+      "Issuing authority",
+      "Example State Registry",
+    ], "PASSPORT");
+
+    expect(result).toEqual({
+      fullName: "ANNA MARIA ERIKSSON",
+      documentNumber: "L898902C3",
+      sex: "F",
+      nationality: "UTO",
+      issuingState: "UTO",
+      issuingAuthority: "Example State Registry",
+    });
   });
 });

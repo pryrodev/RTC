@@ -9,7 +9,21 @@ describe("border operation validation", () => {
   });
 
   it("validates operation idempotency keys and rejects an invalid country", () => {
-    expect(createOperationSchema.safeParse({ vehicleId: "92500b3e-489a-4d37-b658-d377641286aa", movementDirection: "ENTRY", idempotencyKey: "start:operation:01" }).success).toBe(true);
+    expect(createOperationSchema.safeParse({
+      vehicleId: "92500b3e-489a-4d37-b658-d377641286aa",
+      movementDirection: "ENTRY",
+      idempotencyKey: "start:operation:01",
+      driverRecord: {
+        fullName: "Alice Example",
+        documentType: "NATIONAL_ID",
+        documentNumber: "1234567890123456",
+        dateOfBirth: "1985-04-03",
+        placeOfIssue: "Kigali",
+        sex: "F",
+        issuingCountry: "RW",
+        signatureStrokes: [{ points: [[10, 10, 0.5]] }],
+      },
+    }).success).toBe(true);
     expect(verifyVehicleSchema.safeParse({ confirmed: true, observedPlate: "RA123", observedCountry: "RWA" }).success).toBe(false);
   });
 

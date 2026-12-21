@@ -17,8 +17,8 @@ describe("operator overview analytics", () => {
 
   it("aggregates daily movement and statuses for only the signed-in operator and border", async () => {
     mocks.operationGroupBy
-      .mockResolvedValueOnce([...group("status", "CLEARED", 4), ...group("status", "AWAITING_PAYMENT", 2)])
-      .mockResolvedValueOnce([...group("status", "CLEARED", 1), ...group("status", "INITIATED", 2)])
+      .mockResolvedValueOnce([...group("status", "READY_FOR_CLEARANCE", 4), ...group("status", "AWAITING_PAYMENT", 2)])
+      .mockResolvedValueOnce([...group("status", "READY_FOR_CLEARANCE", 1), ...group("status", "INITIATED", 2)])
       .mockResolvedValueOnce([...group("status", "AWAITING_PAYMENT", 3), ...group("status", "UNDER_REVIEW", 1)])
       .mockResolvedValueOnce(group("movementDirection", "ENTRY", 2))
       .mockResolvedValueOnce(group("movementDirection", "EXIT", 1))
@@ -33,13 +33,13 @@ describe("operator overview analytics", () => {
 
     expect(result.totals).toMatchObject({
       operationsToday: 3,
-      clearedToday: 1,
+      paymentCompleteToday: 1,
       operationsInPeriod: 6,
       entriesInPeriod: 6,
       exitsInPeriod: 4,
       awaitingPayment: 3,
       underReview: 1,
-      clearedInPeriod: 4,
+      paymentCompleteInPeriod: 4,
     });
     expect(result.activity).toHaveLength(7);
     expect(result.operationStatuses).toContainEqual({ name: "AWAITING_PAYMENT", count: 2 });

@@ -98,6 +98,12 @@ export function OperationDetailSheet({ selected, onOpenChange }: {
             <Fact label="Full name" value={detailQuery.data.driverRecord.fullName} />
             <Fact label="Document" value={detailQuery.data.driverRecord.documentType === "PASSPORT" ? "Passport" : "National ID"} />
             <Fact label="Document number" value={<span className="font-mono">{detailQuery.data.driverRecord.documentNumber}</span>} />
+            <Fact label="Date of birth" value={detailQuery.data.driverRecord.dateOfBirth ?? "—"} />
+            <Fact label="Place of issue" value={detailQuery.data.driverRecord.placeOfIssue ?? "—"} />
+            <Fact label="Sex" value={detailQuery.data.driverRecord.sex ?? "—"} />
+            {detailQuery.data.driverRecord.nationality ? <Fact label="Nationality" value={detailQuery.data.driverRecord.nationality} /> : null}
+            {detailQuery.data.driverRecord.issuingState ? <Fact label="Issuing state" value={detailQuery.data.driverRecord.issuingState} /> : null}
+            {detailQuery.data.driverRecord.issuingAuthority ? <Fact label="Issuing authority" value={detailQuery.data.driverRecord.issuingAuthority} /> : null}
             <Fact label="Issuing country" value={detailQuery.data.driverRecord.issuingCountry} />
           </div>
           {detailQuery.data.driverRecord.signatureStrokes.length ? <div className="mt-4 rounded-md border border-border bg-muted/30 p-3"><SignaturePadPreview className="max-h-24 text-foreground" strokes={detailQuery.data.driverRecord.signatureStrokes} /></div> : null}

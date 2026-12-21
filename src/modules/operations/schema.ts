@@ -9,9 +9,20 @@ const driverRecordSchema = z.object({
   fullName: z.string().trim().min(2).max(160),
   documentType: z.enum(["NATIONAL_ID", "PASSPORT"]),
   documentNumber: z.string().trim().toUpperCase().min(3).max(64).regex(/^[A-Z0-9\- ]+$/),
+  dateOfBirth: z.iso.date().optional(),
+  placeOfIssue: z.string().trim().max(120).optional(),
+  sex: z.enum(["M", "F", "X"]).optional(),
+  nationality: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/).optional(),
+  issuingState: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/).optional(),
+  issuingAuthority: z.string().trim().max(120).optional(),
   issuingCountry: country,
   signatureStrokes: z.array(signatureStrokeSchema).min(1).max(100),
 }).superRefine((value, context) => {
+  if (value.documentType === "NATIONAL_ID") {
+    if (!value.dateOfBirth) context.addIssue({ code: "custom", path: ["dateOfBirth"], message: "Enter the date of birth shown on the national ID." });
+    if (!value.placeOfIssue) context.addIssue({ code: "custom", path: ["placeOfIssue"], message: "Enter the place of issue shown on the national ID." });
+    if (!value.sex) context.addIssue({ code: "custom", path: ["sex"], message: "Select the sex shown on the national ID." });
+  }
   if (value.signatureStrokes.reduce((total, stroke) => total + stroke.points.length, 0) > 10_000) {
     context.addIssue({ code: "custom", path: ["signatureStrokes"], message: "The signature is too large. Please sign again." });
   }

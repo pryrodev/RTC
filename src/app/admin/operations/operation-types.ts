@@ -50,6 +50,12 @@ export type OperationDetail = OperationListRow & {
     fullName: string;
     documentType: "NATIONAL_ID" | "PASSPORT";
     documentNumber: string;
+    dateOfBirth?: string;
+    placeOfIssue?: string;
+    sex?: "M" | "F" | "X";
+    nationality?: string;
+    issuingState?: string;
+    issuingAuthority?: string;
     issuingCountry: string;
     signatureStrokes: Array<{ points: Array<[number, number, number]>; color?: string }>;
   } | null;

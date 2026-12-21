@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => {
   const transaction = {
+    vehicle: { count: vi.fn() },
     vehicleGroup: { findUnique: vi.fn() },
     vehicleCategory: { findMany: vi.fn(), count: vi.fn(), findUnique: vi.fn(), create: vi.fn(), update: vi.fn() },
     auditLog: { create: vi.fn() },
@@ -27,6 +28,7 @@ const now = new Date("2026-12-11T10:00:00.000Z");
 describe("vehicle category service", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.transaction.vehicle.count.mockResolvedValue(0);
     mocks.prisma.$transaction.mockImplementation((callback: (tx: typeof mocks.transaction) => Promise<unknown>) => callback(mocks.transaction));
   });
 

@@ -84,9 +84,9 @@ for raw_line in sys.stdin:
                         text_detection_model_name="PP-OCRv5_mobile_det",
                         text_recognition_model_name="PP-OCRv5_mobile_rec",
                         device="cpu",
-                        use_doc_orientation_classify=False,
-                        use_doc_unwarping=False,
-                        use_textline_orientation=False,
+                        use_doc_orientation_classify=True,
+                        use_doc_unwarping=True,
+                        use_textline_orientation=True,
                     )
             write_message({"type": "result", "id": request_id, "task": task, "lines": []})
             continue
@@ -119,9 +119,9 @@ for raw_line in sys.stdin:
                         text_detection_model_name="PP-OCRv5_mobile_det",
                         text_recognition_model_name="PP-OCRv5_mobile_rec",
                         device="cpu",
-                        use_doc_orientation_classify=False,
-                        use_doc_unwarping=False,
-                        use_textline_orientation=False,
+                        use_doc_orientation_classify=True,
+                        use_doc_unwarping=True,
+                        use_textline_orientation=True,
                     )
                 results = document_ocr.predict(image)
             lines: list[str] = []
