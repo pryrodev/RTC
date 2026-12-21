@@ -27,6 +27,81 @@ def write_message(payload: dict[str, object]) -> None:
     sys.stdout.flush()
 
 
+def detect_document_crop(image: np.ndarray) -> np.ndarray | None:
+    height, width = image.shape[:2]
+    scale = min(1.0, 1600 / max(height, width))
+    sample = cv2.resize(image, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA) if scale < 1 else image
+    gray = cv2.cvtColor(sample, cv2.COLOR_BGR2GRAY)
+    blurred = cv2.GaussianBlur(gray, (5, 5), 0)
+    edges = cv2.Canny(blurred, 45, 135)
+    contours, _ = cv2.findContours(edges, cv2.RETR_LIST, cv2.CHAIN_APPROX_SIMPLE)
+    sample_area = sample.shape[0] * sample.shape[1]
+
+    for contour in sorted(contours, key=cv2.contourArea, reverse=True)[:40]:
+        area = cv2.contourArea(contour)
+        if area < sample_area * 0.18 or area > sample_area * 0.98:
+            continue
+        perimeter = cv2.arcLength(contour, True)
+        polygon = cv2.approxPolyDP(contour, 0.025 * perimeter, True)
+        if len(polygon) != 4 or not cv2.isContourConvex(polygon):
+            continue
+
+        points = polygon.reshape(4, 2).astype(np.float32) / scale
+        sums = points.sum(axis=1)
+        differences = np.diff(points, axis=1).reshape(-1)
+        ordered = np.array([
+            points[np.argmin(sums)],
+            points[np.argmin(differences)],
+            points[np.argmax(sums)],
+            points[np.argmax(differences)],
+        ], dtype=np.float32)
+        top_width = np.linalg.norm(ordered[1] - ordered[0])
+        bottom_width = np.linalg.norm(ordered[2] - ordered[3])
+        left_height = np.linalg.norm(ordered[3] - ordered[0])
+        right_height = np.linalg.norm(ordered[2] - ordered[1])
+        output_width = int(max(top_width, bottom_width))
+        output_height = int(max(left_height, right_height))
+        if output_width < 240 or output_height < 160:
+            continue
+        ratio = output_width / output_height
+        if not 0.45 <= ratio <= 2.5 or output_width * output_height > 16_000_000:
+            continue
+
+        target = np.array([
+            [0, 0], [output_width - 1, 0],
+            [output_width - 1, output_height - 1], [0, output_height - 1],
+        ], dtype=np.float32)
+        transform = cv2.getPerspectiveTransform(ordered, target)
+        crop = cv2.warpPerspective(image, transform, (output_width, output_height), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
+        if min(crop.shape[:2]) < 700:
+            factor = min(2.0, 700 / min(crop.shape[:2]), (16_000_000 / (crop.shape[0] * crop.shape[1])) ** 0.5)
+            crop = cv2.resize(crop, None, fx=factor, fy=factor, interpolation=cv2.INTER_CUBIC)
+        return crop
+    return None
+
+
+def enhance_document_contrast(image: np.ndarray) -> np.ndarray:
+    lab = cv2.cvtColor(image, cv2.COLOR_BGR2LAB)
+    lightness, channel_a, channel_b = cv2.split(lab)
+    enhanced = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8)).apply(lightness)
+    return cv2.cvtColor(cv2.merge((enhanced, channel_a, channel_b)), cv2.COLOR_LAB2BGR)
+
+
+def read_document_lines(document_ocr: object, image: np.ndarray) -> list[str]:
+    results = document_ocr.predict(image)
+    for result in results[:1]:
+        output = getattr(result, "json", None)
+        if not isinstance(output, dict):
+            continue
+        details = output.get("res", output)
+        if not isinstance(details, dict):
+            continue
+        text_lines = details.get("rec_texts", [])
+        if isinstance(text_lines, list):
+            return [item.strip()[:200] for item in text_lines if isinstance(item, str) and item.strip()][:150]
+    return []
+
+
 try:
     with redirect_stdout(sys.stderr):
         import cv2
@@ -83,6 +158,8 @@ for raw_line in sys.stdin:
                         ocr_version="PP-OCRv5",
                         text_detection_model_name="PP-OCRv5_mobile_det",
                         text_recognition_model_name="PP-OCRv5_mobile_rec",
+                        text_det_limit_side_len=1216,
+                        text_det_limit_type="max",
                         device="cpu",
                         use_doc_orientation_classify=True,
                         use_doc_unwarping=True,
@@ -118,24 +195,22 @@ for raw_line in sys.stdin:
                         ocr_version="PP-OCRv5",
                         text_detection_model_name="PP-OCRv5_mobile_det",
                         text_recognition_model_name="PP-OCRv5_mobile_rec",
+                        text_det_limit_side_len=1216,
+                        text_det_limit_type="max",
                         device="cpu",
                         use_doc_orientation_classify=True,
                         use_doc_unwarping=True,
                         use_textline_orientation=True,
                     )
-                results = document_ocr.predict(image)
-            lines: list[str] = []
-            for result in results[:1]:
-                output = getattr(result, "json", None)
-                if not isinstance(output, dict):
-                    continue
-                details = output.get("res", output)
-                if not isinstance(details, dict):
-                    continue
-                text_lines = details.get("rec_texts", [])
-                if isinstance(text_lines, list):
-                    lines = [item.strip()[:200] for item in text_lines if isinstance(item, str) and item.strip()][:150]
-            write_message({"type": "result", "id": request_id, "task": task, "lines": lines})
+                line_sets: list[list[str]] = []
+                document_crop = detect_document_crop(image)
+                if document_crop is not None:
+                    crop_lines = read_document_lines(document_ocr, enhance_document_contrast(document_crop))
+                    if crop_lines:
+                        line_sets.append(crop_lines)
+                if not line_sets:
+                    line_sets.append(read_document_lines(document_ocr, image))
+            write_message({"type": "result", "id": request_id, "task": task, "lineSets": line_sets})
             continue
         if task == "detect":
             if detector is None:

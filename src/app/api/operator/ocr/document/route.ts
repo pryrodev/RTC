@@ -26,7 +26,16 @@ export async function POST(request: Request) {
   try {
     const image = await validateAndPrepareImage(file);
     const result = await ocrProvider.recognizeDocument({ ...image, documentType: parsedType.data });
-    return Response.json({ fullName: result.fullName ?? "", documentNumber: result.documentNumber ?? "" }, { headers: noStoreHeaders });
+    return Response.json({
+      fullName: result.fullName ?? "",
+      documentNumber: result.documentNumber ?? "",
+      dateOfBirth: result.dateOfBirth ?? "",
+      placeOfIssue: result.placeOfIssue ?? "",
+      sex: result.sex ?? "",
+      nationality: result.nationality ?? "",
+      issuingState: result.issuingState ?? "",
+      issuingAuthority: result.issuingAuthority ?? "",
+    }, { headers: noStoreHeaders });
   } catch (error) {
     const code = typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
     const message = error instanceof Error ? error.message : "Document scanning is unavailable.";
