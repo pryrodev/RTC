@@ -91,7 +91,7 @@ export default function PaymentCheckout({ assessmentId, onBack, onPaymentVerifie
     </div>
     {message && !dialogOpen ? <p className="text-sm text-destructive" role="alert">{message}</p> : null}
     <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between">
-      <Button className="w-full sm:w-auto" onClick={onBack} size="sm" type="button" variant="outline"><ArrowLeft />Back to assessment</Button>
+      <Button className="w-full sm:w-auto" onClick={onBack} size="sm" type="button" variant="outline"><ArrowLeft />Back to fee details</Button>
       <Button className="w-full sm:w-auto" onClick={() => { setMessage(""); setDialogOpen(true); }} size="sm" type="button">{checkoutUrl ? "Resume payment" : "Continue to payment"}<ArrowRight /></Button>
     </div>
 

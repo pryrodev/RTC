@@ -86,7 +86,7 @@ export function DriverMovementDialog({ open, direction, editing, busy, readOnly,
       <DialogContent className="max-h-[min(92dvh,48rem)] overflow-y-auto sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>{readOnly ? "Movement recorded" : editing && step === 1 ? "Update movement details" : step === 1 ? "Driver details" : "Driver signature"}</DialogTitle>
-          <DialogDescription>{readOnly ? "This movement is locked because an assessment has been recorded." : editing && step === 1 ? `Step 1 of 2 · Rescan and review the driver's details for this ${direction === "ENTRY" ? "entry" : "exit"}.` : step === 1 ? `Step 1 of 2 · Scan the driver's document, then review the extracted details for this ${direction === "ENTRY" ? "entry" : "exit"}.` : "Step 2 of 2 · Ask the driver to sign, then record the movement."}</DialogDescription>
+          <DialogDescription>{readOnly ? "This movement can’t be changed because the border fee has already been calculated." : editing && step === 1 ? `Step 1 of 2 · Rescan and review the driver's details for this ${direction === "ENTRY" ? "entry" : "exit"}.` : step === 1 ? `Step 1 of 2 · Scan the driver's document, then review the extracted details for this ${direction === "ENTRY" ? "entry" : "exit"}.` : "Step 2 of 2 · Ask the driver to sign, then record the movement."}</DialogDescription>
         </DialogHeader>
 
         {readOnly ? (

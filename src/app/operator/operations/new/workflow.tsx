@@ -40,11 +40,11 @@ function countryLabel(code: string) {
 function operationStatusLabel(status: string) {
   const labels: Record<string, string> = {
     INITIATED: "Awaiting vehicle check",
-    VEHICLE_VERIFIED: "Vehicle verified",
+    VEHICLE_VERIFIED: "Vehicle matched",
     EXIT_RECORDED: "Exit recorded",
     AWAITING_PAYMENT: "Awaiting payment",
     READY_FOR_CLEARANCE: "Payment complete",
-    UNDER_REVIEW: "Needs review",
+    UNDER_REVIEW: "Fee needs review",
     CANCELLED: "Cancelled",
     CLEARED: "Cleared",
   };
@@ -53,24 +53,32 @@ function operationStatusLabel(status: string) {
 
 function operationStageTitle(status: string) {
   if (status === "INITIATED") return "Confirm vehicle";
-  if (status === "VEHICLE_VERIFIED") return "Assess vehicle";
+  if (status === "VEHICLE_VERIFIED") return "Calculate border fee";
   if (status === "EXIT_RECORDED") return "Exit recorded";
   if (status === "AWAITING_PAYMENT") return "Payment";
   if (status === "READY_FOR_CLEARANCE") return "Payment complete";
   if (status === "RTC_RELEASED") return "Legacy release record";
   if (status === "CLEARED") return "Operation cleared";
-  if (status === "UNDER_REVIEW") return "Review required";
+  if (status === "UNDER_REVIEW") return "Fee needs review";
   return "Vehicle operation";
+}
+
+function reviewMessage(decision?: string | null) {
+  if (decision === "NO_MATCH") return "No fee rule was found for this vehicle. Check its category or ask an administrator to review the fee rules.";
+  if (decision === "MISSING_INFORMATION") return "More vehicle details are needed before a fee can be calculated.";
+  if (decision === "CONFLICT") return "The fee rules conflict. Ask an administrator to review them.";
+  if (decision === "EXEMPT") return "This vehicle may qualify for an exemption. Ask an administrator to review it.";
+  return "The border fee could not be calculated. Ask an administrator to review this operation.";
 }
 
 function assessmentOutcomeLabel(decision: string, operationStatus?: string) {
   if (decision === "APPLICABLE" && operationStatus === "READY_FOR_CLEARANCE") return "Payment complete";
   const labels: Record<string, string> = {
     APPLICABLE: "Payment required",
-    EXEMPT: "Exemption requires review",
-    NO_MATCH: "No matching tax rule",
-    MISSING_INFORMATION: "Vehicle details needed",
-    CONFLICT: "Tax rule needs review",
+    EXEMPT: "Possible fee exemption",
+    NO_MATCH: "No fee rule found",
+    MISSING_INFORMATION: "More vehicle details needed",
+    CONFLICT: "Conflicting fee rules",
   };
   return labels[decision] ?? decision.replaceAll("_", " ").toLowerCase().replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
@@ -97,7 +105,7 @@ export default function NewOperationWorkflow({ scope, initialPlate = "", initial
   const assessOperationMutation = useAssessOperatorOperation();
   const busy = createOperationMutation.isPending || updateMovementMutation.isPending || updateCategoryMutation.isPending || assessOperationMutation.isPending;
   useOperatorPageHeading(!embedded ? operation?.movementDirection === "EXIT"
-    ? { title: "Exit recorded", description: "The vehicle exit is recorded. No FER assessment or payment is due." }
+    ? { title: "Exit recorded", description: "The vehicle has left the country. No border fee is due for this exit." }
     : operation?.status === "READY_FOR_CLEARANCE"
     ? { title: "Payment complete", description: "Payment was verified and the receipt issued. RTC fee collection is complete." }
     : operation?.status === "RTC_RELEASED"
@@ -150,11 +158,11 @@ export default function NewOperationWorkflow({ scope, initialPlate = "", initial
       const payload = { operation: createdOperation };
       setOperation(payload.operation); setPickerOpen(false); setStartOpen(false); setViewingMovement(false); setViewingAssessment(false);
       if (payload.operation.movementDirection === "EXIT") {
-        notifySuccess("Exit recorded. FER assessment and payment are not due.");
+        notifySuccess("Exit recorded. No border fee is due for this exit.");
         onProgressChange?.(3, "EXIT");
         onOperationCompleted?.();
       } else {
-        notifyInfo("Movement recorded. The vehicle is matched; assessment is next.");
+        notifyInfo("Movement recorded. Next, calculate the border fee.");
         onProgressChange?.(3, "ENTRY");
       }
       onOperationStarted?.();
@@ -171,8 +179,8 @@ export default function NewOperationWorkflow({ scope, initialPlate = "", initial
       setOperation(payload.operation);
       if (payload.operation.status === "AWAITING_PAYMENT") onProgressChange?.(4);
       if (payload.operation.status === "READY_FOR_CLEARANCE") onProgressChange?.(4);
-      if (payload.operation.status === "UNDER_REVIEW") notifyWarning("Assessment needs review.");
-      else notifySuccess("Assessment recorded.");
+      if (payload.operation.status === "UNDER_REVIEW") notifyWarning("The border fee needs review.");
+      else notifySuccess("Border fee calculated.");
       onOperationUpdated?.();
     }
     catch (cause) { notifyError(cause instanceof Error ? cause.message : "Assessment failed."); }
@@ -183,7 +191,7 @@ export default function NewOperationWorkflow({ scope, initialPlate = "", initial
       const result = await updateCategoryMutation.mutateAsync({ operationId: operation.id, categoryId });
       setOperation(result.operation);
       setCategoryDialogOpen(false);
-      notifySuccess("Vehicle category updated. Retry the assessment.");
+      notifySuccess("Vehicle category updated. Try calculating the border fee again.");
       onOperationUpdated?.();
     } catch (cause) {
       notifyError(cause instanceof Error ? cause.message : "Vehicle category could not be updated.");
@@ -234,7 +242,7 @@ export default function NewOperationWorkflow({ scope, initialPlate = "", initial
   return <OperatorPageContent className={`${embedded ? "gap-4" : "flex-1"} [&_.text-2xl]:text-xl [&_svg]:size-4`}>
     {error || vehicleQuery.isError ? <div className="flex flex-wrap items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm leading-5 text-foreground" role="alert"><CircleAlert aria-hidden="true" className="size-[1lh] shrink-0 text-destructive" /><span>{error || vehicleQuery.error?.message}</span>{vehicleQuery.isError ? <Button onClick={() => void vehicleQuery.refetch()} size="sm" type="button" variant="outline">Retry search</Button> : null}</div> : null}
 
-    <Frame spacing="sm"><FrameHeader className="flex-row items-center justify-between gap-3"><FrameTitle>{operation ? isExitMovement ? "Exit recorded" : viewingMovement ? "Movement recorded" : viewingAssessment || operation.status === "UNDER_REVIEW" ? "Assess vehicle" : operation.status === "READY_FOR_CLEARANCE" ? "Collection summary" : operationStageTitle(operation.status) : selectedVehicle ? "Vehicle matched" : "Find vehicle"}</FrameTitle>{operation ? <div className="flex flex-wrap items-center justify-end gap-2"><Badge variant="primary-light">{operation.movementDirection === "ENTRY" ? "Entry" : "Exit"}</Badge><Badge variant={operation.status === "UNDER_REVIEW" ? "warning-light" : operation.status === "CLEARED" || operation.status === "RTC_RELEASED" || operation.status === "EXIT_RECORDED" || operation.status === "VEHICLE_VERIFIED" || operation.status === "READY_FOR_CLEARANCE" ? "success-light" : operation.status === "CANCELLED" ? "destructive-light" : "info-light"}>{isExitMovement ? "Exit recorded" : operationStatusLabel(operation.status)}</Badge></div> : null}</FrameHeader><FramePanel aria-live="polite" className="flex flex-col gap-3">
+    <Frame spacing="sm"><FrameHeader className="flex-row items-center justify-between gap-3"><FrameTitle>{operation ? isExitMovement ? "Exit recorded" : viewingMovement ? "Movement recorded" : viewingAssessment ? "Border fee" : operation.status === "UNDER_REVIEW" ? "Fee needs review" : operation.status === "READY_FOR_CLEARANCE" ? "Collection summary" : operationStageTitle(operation.status) : selectedVehicle ? "Vehicle matched" : "Find vehicle"}</FrameTitle>{operation ? <div className="flex flex-wrap items-center justify-end gap-2"><Badge variant="primary-light">{operation.movementDirection === "ENTRY" ? "Entry" : "Exit"}</Badge><Badge variant={isExitMovement || operation.status === "CLEARED" || operation.status === "RTC_RELEASED" || operation.status === "EXIT_RECORDED" || operation.status === "VEHICLE_VERIFIED" || operation.status === "READY_FOR_CLEARANCE" ? "success-light" : operation.status === "UNDER_REVIEW" ? "warning-light" : operation.status === "CANCELLED" ? "destructive-light" : "info-light"}>{isExitMovement ? "Exit recorded" : operationStatusLabel(operation.status)}</Badge></div> : null}</FrameHeader><FramePanel aria-live="polite" className="flex flex-col gap-3">
       {selectedVehicle ? <div className="flex flex-wrap items-start justify-between gap-3"><div className="flex items-start gap-3"><span className="flex size-9 items-center justify-center rounded-md bg-muted text-primary"><CarFront aria-hidden="true" className="size-5" /></span><div className="flex flex-col gap-1"><p className="font-mono text-sm font-semibold text-foreground">{selectedVehicle.normalizedPlate} <span className="font-sans text-xs text-muted-foreground">{countryLabel(selectedVehicle.issuingCountry)} ({selectedVehicle.issuingCountry})</span></p><p className="text-xs text-muted-foreground">{selectedVehicle.category.group.name} · {selectedVehicle.category.name}</p><div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">{selectedVehicle.grossWeight ? <span>Gross weight: {selectedVehicle.grossWeight} t</span> : null}{selectedVehicle.axleCount ? <span>Axles: {selectedVehicle.axleCount}</span> : null}{selectedVehicle.seatingCapacity ? <span>Seats: {selectedVehicle.seatingCapacity}</span> : null}{selectedVehicle.vehicleUsage ? <span>Usage: {selectedVehicle.vehicleUsage}</span> : null}{selectedVehicle.trailerConfiguration ? <span>Trailer: {selectedVehicle.trailerConfiguration}</span> : null}</div></div></div><p className="text-xs text-muted-foreground">{activeVehicle ? "Active classification" : "Inactive classification"}</p></div> : loadingVehicles && prefilledPlate ? <p className="text-sm text-muted-foreground" role="status">Looking up {prefilledPlate} in the vehicle registry…</p> : ambiguousExactMatches ? <div className="flex flex-col gap-2" role="group" aria-label="Registered vehicles matching this plate"><p className="text-sm text-muted-foreground">Several registered vehicles use this plate. Choose the country record.</p><div className="flex flex-wrap gap-2">{exactMatches.map((vehicle) => <Button aria-pressed={vehicleId === vehicle.id} key={vehicle.id} onClick={() => setVehicleId(vehicle.id)} size="sm" type="button" variant={vehicleId === vehicle.id ? "secondary" : "outline"}>{countryLabel(vehicle.issuingCountry)} ({vehicle.issuingCountry})</Button>)}</div></div> : exactLookupComplete && exactMatches.length === 0 ? <p className="text-sm text-muted-foreground">No registry record matches {prefilledPlate}. Add its country to register it.</p> : prefilledPlate && vehicleQuery.isError ? <p className="text-sm text-muted-foreground" role="status">Registry lookup is unavailable. Retry before continuing.</p> : <p className="text-sm text-muted-foreground">No vehicle selected.</p>}
       {!operation && selectedVehicle?.operations.length ? <p className="text-xs text-muted-foreground">Recent border operation: {selectedVehicle.operations[0]?.reference} · {selectedVehicle.operations[0]?.status.replaceAll("_", " ").toLowerCase()}</p> : null}
       {selectedVehicle && !activeVehicle ? <p className="text-sm text-muted-foreground">This vehicle’s category is inactive. Choose an active vehicle to continue.</p> : null}
@@ -247,14 +255,14 @@ export default function NewOperationWorkflow({ scope, initialPlate = "", initial
       {operation && viewingMovement ? <div className="flex flex-col gap-3 border-t border-border pt-3">
         <p className="text-xs text-muted-foreground">Operation {operation.reference}</p>
         <div className="rounded-lg border border-border bg-muted/40 px-3 py-3"><p className="text-sm font-medium text-foreground">{operation.movementDirection === "ENTRY" ? "Entering Rwanda" : "Leaving Rwanda"}</p><p className="mt-1 text-xs text-muted-foreground">This movement has been recorded for this vehicle.</p></div>
-        {operation.assessment ? <p className="text-xs text-muted-foreground">The assessment is already recorded, so movement cannot be changed.</p> : null}
-        <div className="flex flex-wrap gap-2"><Button onClick={continueFromMovement} size="sm" type="button">Continue to assessment<ArrowRight /></Button>{!operation.assessment && operation.status === "VEHICLE_VERIFIED" ? <Button onClick={() => openMovementEditor(false)} size="sm" type="button" variant="outline">Change movement</Button> : null}</div>
+        {operation.assessment ? <p className="text-xs text-muted-foreground">The border fee has already been calculated, so Entry or Exit can’t be changed.</p> : null}
+        <div className="flex flex-wrap gap-2"><Button onClick={continueFromMovement} size="sm" type="button">Continue to border fee<ArrowRight /></Button>{!operation.assessment && operation.status === "VEHICLE_VERIFIED" ? <Button onClick={() => openMovementEditor(false)} size="sm" type="button" variant="outline">Change movement</Button> : null}</div>
       </div> : null}
         {operation && !viewingMovement ? <div className="flex flex-col gap-3 border-t border-border pt-3">
         <p className="text-xs text-muted-foreground">Operation {operation.reference}</p>
-        {isExitMovement ? <div className="flex flex-col gap-2"><p className="text-sm text-muted-foreground">This exit is recorded. FER is charged on entry, so no assessment or payment is due.</p><Button className="w-full sm:w-auto" nativeButton={false} render={<Link href="/operator" />} size="sm" variant="outline"><ArrowLeft />Back to overview</Button></div> : null}
-        {!isExitMovement && operation.status === "VEHICLE_VERIFIED" ? <div className="flex flex-col gap-2"><p className="text-sm text-muted-foreground">{operation.assessment ? "An assessment is already recorded. Continue to load its result." : "Vehicle details match. Calculate the assessment using approved rules."}</p><div className="flex flex-wrap gap-2"><Button onClick={returnToMovement} size="sm" type="button" variant="outline"><ArrowLeft />Back</Button>{canCorrectCategory ? <Button disabled={busy} onClick={() => { setCategoryId(operation.vehicle.category.id); setCategoryDialogOpen(true); }} size="sm" type="button" variant="outline">Change category</Button> : null}<Button className="border-sky-500 bg-sky-500 text-white hover:bg-sky-600" disabled={busy} onClick={() => void assess()} size="sm">{busy ? <LoaderCircle className="animate-spin" /> : null}{operation.assessment ? "Continue" : "Calculate assessment"}</Button></div></div> : null}
-        {operation.assessment ? <section aria-label="Tax assessment" className="flex flex-col gap-3">
+        {isExitMovement ? <div className="flex flex-col gap-2"><p className="text-sm text-muted-foreground">No border fee is due for a vehicle leaving the country.</p><Button className="w-full sm:w-auto" nativeButton={false} render={<Link href="/operator" />} size="sm" variant="outline"><ArrowLeft />Back to overview</Button></div> : null}
+        {!isExitMovement && operation.status === "VEHICLE_VERIFIED" ? <div className="flex flex-col gap-2"><p className="text-sm text-muted-foreground">{operation.assessment ? "The border fee was already calculated. Continue to view the result." : "Vehicle details match. Calculate the border fee."}</p><div className="flex flex-wrap gap-2"><Button onClick={returnToMovement} size="sm" type="button" variant="outline"><ArrowLeft />Back</Button>{canCorrectCategory ? <Button disabled={busy} onClick={() => { setCategoryId(operation.vehicle.category.id); setCategoryDialogOpen(true); }} size="sm" type="button" variant="outline">Change category</Button> : null}<Button className="border-sky-500 bg-sky-500 text-white hover:bg-sky-600" disabled={busy} onClick={() => void assess()} size="sm">{busy ? <LoaderCircle className="animate-spin" /> : null}{operation.assessment ? "Continue" : "Calculate border fee"}</Button></div></div> : null}
+        {!isExitMovement && operation.assessment ? <section aria-label="Border fee" className="flex flex-col gap-3">
           <div className="flex flex-wrap items-end justify-between gap-3">
              <p className="text-sm font-semibold text-foreground">{assessmentOutcomeLabel(operation.assessment.decision, operation.status)}</p>
             <div className="flex flex-wrap gap-2">
@@ -264,7 +272,7 @@ export default function NewOperationWorkflow({ scope, initialPlate = "", initial
         </section> : null}
         {operation.status === "AWAITING_PAYMENT" && operation.assessment?.decision === "APPLICABLE" ? viewingAssessment ? <div className="flex flex-col-reverse gap-2 border-t border-border pt-3 sm:flex-row sm:items-center sm:justify-between"><Button className="w-full sm:w-auto" onClick={returnToMovement} size="sm" type="button" variant="outline"><ArrowLeft />Back to movement</Button><Button className="w-full sm:w-auto" onClick={returnToCurrentStage} size="sm" type="button">Continue to payment<ArrowRight /></Button></div> : <PaymentCheckout assessmentId={operation.assessment.id} onBack={returnToMovement} onPaymentVerified={paymentVerified} /> : null}
         {operation.status === "READY_FOR_CLEARANCE" ? <div className="flex flex-col gap-3 pt-1 sm:flex-row sm:items-center sm:justify-between"><p className="text-sm leading-5 text-muted-foreground">Payment verified and receipt issued. RTC fee collection is complete.</p><div className="flex flex-col gap-2 sm:flex-row sm:items-center">{operation.assessment?.receipt ? <Button className="w-full sm:w-auto" nativeButton={false} render={<a href={`/api/operator/receipts/${operation.assessment.receipt.id}`} target="_blank" rel="noopener noreferrer" />} size="sm">Print receipt</Button> : null}<Button className="w-full sm:w-auto" nativeButton={false} render={<Link href="/operator" />} size="sm" variant="outline"><ArrowLeft />Back to overview</Button></div></div> : null}
-        {operation.status === "UNDER_REVIEW" ? <div className="flex flex-col items-start gap-2"><p className="text-sm text-foreground">This operation needs review. {operation.reviewReason ?? "An approved rule or complete information was unavailable."}</p><div className="flex flex-wrap gap-2">{operation.assessment?.decision === "NO_MATCH" ? <><Button disabled={busy} onClick={() => void assess()} size="sm" type="button">{busy ? <LoaderCircle className="animate-spin" /> : null}Retry assessment</Button><Button disabled={busy} onClick={() => { setCategoryId(operation.vehicle.category.id); setCategoryDialogOpen(true); }} size="sm" type="button" variant="outline">Change category</Button></> : null}<Button onClick={returnToMovement} size="sm" type="button" variant="outline"><ArrowLeft />Back</Button></div></div> : null}
+        {!isExitMovement && operation.status === "UNDER_REVIEW" ? <div className="flex flex-col items-start gap-2"><p className="text-sm text-foreground">{reviewMessage(operation.assessment?.decision)}</p><div className="flex flex-wrap gap-2">{operation.assessment?.decision === "NO_MATCH" ? <><Button disabled={busy} onClick={() => void assess()} size="sm" type="button">{busy ? <LoaderCircle className="animate-spin" /> : null}Try fee calculation again</Button><Button disabled={busy} onClick={() => { setCategoryId(operation.vehicle.category.id); setCategoryDialogOpen(true); }} size="sm" type="button" variant="outline">Change category</Button></> : null}<Button onClick={returnToMovement} size="sm" type="button" variant="outline"><ArrowLeft />Back</Button></div></div> : null}
       </div> : null}
     </FramePanel></Frame>
 
