@@ -97,7 +97,7 @@ export function OperationDetailSheet({ selected, onOpenChange }: {
           <div className="grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-3">
             <Fact label="Full name" value={detailQuery.data.driverRecord.fullName} />
             <Fact label="Document" value={detailQuery.data.driverRecord.documentType === "PASSPORT" ? "Passport" : "National ID"} />
-            <Fact label="Document number" value={<span className="font-mono">{detailQuery.data.driverRecord.documentNumber}</span>} />
+            <Fact label={detailQuery.data.driverRecord.documentType === "PASSPORT" ? "Passport number" : "National ID number"} value={<span className="font-mono">{detailQuery.data.driverRecord.documentNumber}</span>} />
             <Fact label="Date of birth" value={detailQuery.data.driverRecord.dateOfBirth ?? "—"} />
             <Fact label="Place of issue" value={detailQuery.data.driverRecord.placeOfIssue ?? "—"} />
             <Fact label="Sex" value={detailQuery.data.driverRecord.sex ?? "—"} />
