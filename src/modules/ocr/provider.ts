@@ -7,17 +7,19 @@ import { createInterface } from "node:readline";
 import { getServerEnv } from "@/lib/env";
 import type { OcrPlateCandidate, OcrPlateRegion, OcrPlateResult } from "@/modules/ocr/schema";
 
-export type OcrDocumentType = "VEHICLE_REGISTRATION" | "IDENTITY_DOCUMENT" | "OTHER";
+export type OcrDocumentType = "NATIONAL_ID" | "PASSPORT";
+export type OcrDocumentFields = { fullName?: string; documentNumber?: string };
 export type OcrProvider = {
   recognizePlate(input: { bytes: Buffer; mimeType: string; plateCrop?: boolean }): Promise<OcrPlateResult>;
   detectPlateRegions(input: { bytes: Buffer }): Promise<OcrPlateRegion[] | null>;
-  recognizeDocument(input: { bytes: Buffer; mimeType: string; documentType: OcrDocumentType }): Promise<never>;
+  recognizeDocument(input: { bytes: Buffer; mimeType: string; documentType: OcrDocumentType }): Promise<OcrDocumentFields & { provider: string; model: string }>;
 };
 
 type Detection = { text_prediction?: { text?: unknown; confidence?: unknown }; bounding_box?: { points?: Array<{ x?: unknown; y?: unknown }> } };
 
 type FastAlprCandidate = { plate: unknown; confidence?: unknown; boundingBox?: { x?: unknown; y?: unknown; width?: unknown; height?: unknown } };
-type FastAlprMessage = { type: "ready" } | { type: "startup_error"; message?: unknown } | { type: "result"; id: string; task?: unknown; candidates?: unknown; regions?: unknown } | { type: "error"; id?: string; message?: unknown };
+type FastAlprTask = "recognize" | "recognize_crop" | "detect" | "document" | "warm_document";
+type FastAlprMessage = { type: "ready" } | { type: "startup_error"; message?: unknown } | { type: "result"; id: string; task?: unknown; candidates?: unknown; regions?: unknown; lines?: unknown } | { type: "error"; id?: string; message?: unknown };
 
 class LocalOcrError extends Error {
   code = "OCR_LOCAL_UNAVAILABLE";
@@ -26,7 +28,7 @@ class LocalOcrError extends Error {
 type FastAlprWorker = {
   process: ChildProcessWithoutNullStreams;
   ready: Promise<void>;
-  pending: Map<string, { task: "recognize" | "recognize_crop" | "detect"; resolve: (value: unknown) => void; reject: (error: Error) => void }>;
+  pending: Map<string, { task: FastAlprTask; resolve: (value: unknown) => void; reject: (error: Error) => void }>;
   nextId: number;
 };
 
@@ -73,6 +75,42 @@ function normalizeFastAlprRegions(value: unknown): OcrPlateRegion[] {
     const confidence = typeof item.confidence === "number" && Number.isFinite(item.confidence) && item.confidence >= 0 && item.confidence <= 1 ? item.confidence : undefined;
     return [{ ...(confidence !== undefined ? { confidence } : {}), boundingBox: { x: left, y: top, width: right - left, height: bottom - top } }];
   });
+}
+
+function extractDocumentFields(value: unknown, documentType: OcrDocumentType): OcrDocumentFields {
+  if (!Array.isArray(value)) throw new LocalOcrError("Document OCR returned an invalid response.");
+  const lines = value.flatMap((line) => typeof line === "string" ? [line.trim().replace(/\s+/g, " ")] : []).filter(Boolean).slice(0, 150);
+  const readLabeled = (labels: RegExp) => {
+    for (let index = 0; index < lines.length; index += 1) {
+      const line = lines[index]!;
+      const match = line.match(labels);
+      if (!match) continue;
+      const inline = line.slice(match.index! + match[0].length).replace(/^\s*[:#-]?\s*/, "").trim();
+      const candidate = inline || lines[index + 1] || "";
+      if (candidate && candidate.length <= 160) return candidate;
+    }
+    return undefined;
+  };
+  let fullName = readLabeled(/\b(?:full\s+name|given\s+names|surname|name\s+of\s+holder|holder\s+name)\b/i);
+  let documentNumber = readLabeled(documentType === "PASSPORT"
+    ? /\b(?:passport\s*(?:no|number)?|document\s*(?:no|number))\b/i
+    : /\b(?:national\s*id|identity\s*(?:card|document)?|document\s*(?:no|number)|id\s*(?:no|number))\b/i);
+  if (documentType === "PASSPORT") {
+    const normalized = lines.map((line) => line.replace(/\s/g, ""));
+    const mrzName = normalized.find((line) => /^P<[A-Z]{3}[A-Z<]+<<[A-Z<]+/.test(line));
+    if (mrzName) {
+      const [surnamePart, givenPart] = mrzName.slice(5).split("<<");
+      const surname = (surnamePart ?? "").replaceAll("<", " ").trim();
+      const given = (givenPart ?? "").replaceAll("<", " ").trim();
+      if (!fullName && surname && given) fullName = `${given} ${surname}`.replace(/\s+/g, " ");
+    }
+    const mrzDocumentLine = normalized.find((line) => /^[A-Z0-9<]{9}[0-9][A-Z]{3}/.test(line));
+    if (!documentNumber && mrzDocumentLine) documentNumber = mrzDocumentLine.slice(0, 9).replaceAll("<", "").trim() || undefined;
+  }
+  return {
+    ...(fullName ? { fullName: fullName.replace(/\s+/g, " ").slice(0, 160) } : {}),
+    ...(documentNumber ? { documentNumber: documentNumber.toUpperCase().replace(/[^A-Z0-9 -]/g, "").slice(0, 64) } : {}),
+  };
 }
 
 function rejectWorker(worker: FastAlprWorker, error: Error) {
@@ -132,7 +170,7 @@ function startFastAlprWorker(): FastAlprWorker {
     if (!request) return;
     worker.pending.delete(message.id);
     if (message.type === "result") {
-      request.resolve(request.task === "detect" ? message.regions : message.candidates);
+      request.resolve(request.task === "detect" ? message.regions : request.task === "document" || request.task === "warm_document" ? message.lines : message.candidates);
     } else {
       request.reject(new LocalOcrError(typeof message.message === "string" ? message.message : "Local OCR could not process this image."));
     }
@@ -162,9 +200,26 @@ export function initializeFastAlprWorker() {
     () => console.info("[ocr:plate-detector] local detector is ready"),
     (error: unknown) => console.error("[ocr:plate-detector] local detector failed to start", error),
   );
+  void warmDocumentOcrWorker().catch((error: unknown) => {
+    console.error("[ocr:document] local PaddleOCR could not be prepared", error instanceof Error ? error.message : "unknown error");
+  });
 }
 
-async function runFastAlpr<T>(bytes: Buffer, task: "recognize" | "recognize_crop" | "detect", normalize: (value: unknown) => T): Promise<T> {
+async function warmDocumentOcrWorker() {
+  const worker = fastAlprGlobal.__rtcFastAlprWorker ?? startFastAlprWorker();
+  await worker.ready;
+  const id = String(++worker.nextId);
+  const result = new Promise<void>((resolve, reject) => worker.pending.set(id, {
+    task: "warm_document",
+    resolve: () => resolve(),
+    reject,
+  }));
+  if (!worker.process.stdin.write(`${JSON.stringify({ id, task: "warm_document" })}\n`)) await new Promise<void>((resolve) => worker.process.stdin.once("drain", resolve));
+  await result;
+  console.info("[ocr:document] local PaddleOCR is ready");
+}
+
+async function runFastAlpr<T>(bytes: Buffer, task: FastAlprTask, normalize: (value: unknown) => T, documentType?: OcrDocumentType): Promise<T> {
   const worker = fastAlprGlobal.__rtcFastAlprWorker ?? startFastAlprWorker();
   let startupTimer: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -184,7 +239,7 @@ async function runFastAlpr<T>(bytes: Buffer, task: "recognize" | "recognize_crop
     },
     reject,
   }));
-  const payload = JSON.stringify({ id, task, imageBase64: bytes.toString("base64") });
+  const payload = JSON.stringify({ id, task, imageBase64: bytes.toString("base64"), ...(documentType ? { documentType } : {}) });
   if (!worker.process.stdin.write(`${payload}\n`)) await new Promise<void>((resolve) => worker.process.stdin.once("drain", resolve));
   return result;
 }
@@ -312,7 +367,8 @@ export const ocrProvider: OcrProvider = {
     if (getServerEnv().OCR_PROVIDER === "mock") return null;
     return runFastAlpr(bytes, "detect", normalizeFastAlprRegions);
   },
-  async recognizeDocument() {
-    throw Object.assign(new Error("Document extraction is unavailable until authorized document types and extracted fields are approved."), { code: "DOCUMENT_POLICY_UNAVAILABLE" });
+  async recognizeDocument({ bytes, documentType }) {
+    const fields = await runFastAlpr(bytes, "document", (value) => extractDocumentFields(value, documentType), documentType);
+    return { ...fields, provider: "paddleocr-local", model: "PP-OCRv5" };
   },
 };

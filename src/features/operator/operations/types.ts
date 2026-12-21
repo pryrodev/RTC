@@ -6,6 +6,13 @@ export type OperatorOperation = {
   reference: string;
   movementDirection: "ENTRY" | "EXIT";
   status: string;
+  driverRecord?: {
+    fullName: string;
+    documentType: "NATIONAL_ID" | "PASSPORT";
+    documentNumber: string;
+    issuingCountry: string;
+    signatureStrokes: Array<{ points: Array<[number, number, number]>; color?: string }>;
+  } | null;
   vehicle: OperatorVehicle;
   assessment?: {
     id: string;
@@ -22,4 +29,11 @@ export type CreateOperatorOperationInput = {
   movementDirection: "ENTRY" | "EXIT";
   idempotencyKey: string;
   identification: { method: "OCR" | "MANUAL"; ocrReceipt?: string; confirmedPlate?: string };
+  driverRecord: {
+    fullName: string;
+    documentType: "NATIONAL_ID" | "PASSPORT";
+    documentNumber: string;
+    issuingCountry: string;
+    signatureStrokes: Array<{ points: Array<[number, number, number]>; color?: string }>;
+  };
 };

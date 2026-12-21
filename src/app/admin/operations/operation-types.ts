@@ -46,6 +46,13 @@ export type OperationListRow = {
 };
 
 export type OperationDetail = OperationListRow & {
+  driverRecord?: {
+    fullName: string;
+    documentType: "NATIONAL_ID" | "PASSPORT";
+    documentNumber: string;
+    issuingCountry: string;
+    signatureStrokes: Array<{ points: Array<[number, number, number]>; color?: string }>;
+  } | null;
   vehicleSnapshot: Record<string, unknown> | null;
   verifiedAt: string | null;
   assessedAt: string | null;

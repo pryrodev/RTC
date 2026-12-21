@@ -48,6 +48,7 @@ function getPageItems(pageIndex: number, pageCount: number): PageItem[] {
 }
 
 function operationStatusLabel(status: string) {
+  if (status === "EXIT_RECORDED") return "Exit recorded";
   if (status === "READY_FOR_CLEARANCE") return "Payment complete";
   if (status === "RTC_RELEASED") return "Legacy release record";
   if (status === "CLEARED") return "Cleared";
@@ -55,7 +56,7 @@ function operationStatusLabel(status: string) {
 }
 
 function statusVariant(status: string) {
-  if (status === "READY_FOR_CLEARANCE" || status === "RTC_RELEASED" || status === "CLEARED") return "success-light" as const;
+  if (status === "READY_FOR_CLEARANCE" || status === "RTC_RELEASED" || status === "CLEARED" || status === "EXIT_RECORDED") return "success-light" as const;
   if (status === "UNDER_REVIEW") return "warning-light" as const;
   if (status === "CANCELLED") return "destructive-light" as const;
   return "primary-light" as const;
@@ -115,7 +116,7 @@ export function OperatorOperationsTable({ rows, showPaymentStatus = false, resum
       header: "Operation status",
       size: 170,
       minSize: 150,
-      cell: ({ row }) => <Badge className="max-w-full truncate" variant={statusVariant(row.original.status)}>{operationStatusLabel(row.original.status)}</Badge>,
+      cell: ({ row }) => <Badge className="max-w-full truncate" variant={statusVariant(row.original.status === "VEHICLE_VERIFIED" && row.original.movementDirection === "EXIT" ? "EXIT_RECORDED" : row.original.status)}>{row.original.movementDirection === "EXIT" && row.original.status === "VEHICLE_VERIFIED" ? "Exit recorded" : operationStatusLabel(row.original.status)}</Badge>,
       meta: { headerTitle: "Operation status" },
     },
     {
@@ -131,7 +132,7 @@ export function OperatorOperationsTable({ rows, showPaymentStatus = false, resum
       header: "Action",
       size: 155,
       minSize: 140,
-      cell: ({ row }) => row.original.status !== "CLEARED" && row.original.status !== "RTC_RELEASED" && row.original.status !== "CANCELLED"
+      cell: ({ row }) => row.original.status !== "CLEARED" && row.original.status !== "RTC_RELEASED" && row.original.status !== "EXIT_RECORDED" && !(row.original.movementDirection === "EXIT" && row.original.status === "VEHICLE_VERIFIED") && row.original.status !== "CANCELLED"
         ? <Button className="w-auto" nativeButton={false} render={<Link href={`/operator/operations/${row.original.id}`} />} size="sm" variant="outline">{row.original.status === "READY_FOR_CLEARANCE" ? "View receipt" : resumeLabel}<ArrowRight /></Button>
         : null,
       meta: { headerTitle: "Action" },

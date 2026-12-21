@@ -1,9 +1,11 @@
-const steps = ["Identify", "Match", "Movement", "Assess", "Payment"] as const;
+const entrySteps = ["Identify", "Match", "Movement", "Assess", "Payment"] as const;
+const exitSteps = ["Identify", "Match", "Movement", "Exit recorded"] as const;
 
-export function OperationProgress({ currentStep }: { currentStep: number }) {
+export function OperationProgress({ currentStep, movementDirection = "ENTRY" }: { currentStep: number; movementDirection?: "ENTRY" | "EXIT" }) {
+  const steps = movementDirection === "EXIT" ? exitSteps : entrySteps;
   return (
     <nav aria-label="Operation progress">
-      <ol className="grid grid-cols-3 gap-2 sm:grid-cols-5">
+      <ol className={`grid gap-2 ${steps.length === 4 ? "grid-cols-4" : "grid-cols-3 sm:grid-cols-5"}`}>
         {steps.map((step, index) => {
           const complete = index < currentStep;
           const current = index === currentStep;

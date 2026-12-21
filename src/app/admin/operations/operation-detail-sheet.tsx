@@ -6,6 +6,7 @@ import { Badge } from "@/components/reui/badge";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { apiRequest } from "@/lib/api-client";
+import { SignaturePadPreview } from "@/components/reui/signature-pad";
 import type { OperationDetail, OperationListRow } from "./operation-types";
 
 const operationDetailKey = (id: string) => ["admin", "operation-detail", id] as const;
@@ -19,6 +20,7 @@ export function prefetchOperationDetail(queryClient: ReturnType<typeof useQueryC
 }
 
 function label(value: string) {
+  if (value === "EXIT_RECORDED") return "Exit recorded";
   return value.replaceAll("_", " ").toLowerCase().replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
 
@@ -60,7 +62,7 @@ export function OperationDetailSheet({ selected, onOpenChange }: {
       <SheetHeader className="border-b border-border/70 px-5 py-4 pr-14 sm:px-6">
         <div className="flex flex-wrap items-center gap-2">
           <SheetTitle>{operation?.reference ?? "Operation details"}</SheetTitle>
-          {operation ? <Badge variant={operation.status === "READY_FOR_CLEARANCE" || operation.status === "CLEARED" ? "success-light" : operation.status === "UNDER_REVIEW" ? "warning-light" : "outline"}>{label(operation.status)}</Badge> : null}
+          {operation ? <Badge variant={operation.status === "READY_FOR_CLEARANCE" || operation.status === "CLEARED" || operation.status === "EXIT_RECORDED" ? "success-light" : operation.status === "UNDER_REVIEW" ? "warning-light" : "outline"}>{label(operation.status)}</Badge> : null}
         </div>
         <SheetDescription>{operation ? `${operation.vehicle.normalizedPlate} · ${operation.vehicle.issuingCountry} · ${operation.movementDirection === "ENTRY" ? "Entry" : "Exit"}` : "Operation record"}</SheetDescription>
       </SheetHeader>
@@ -90,6 +92,16 @@ export function OperationDetailSheet({ selected, onOpenChange }: {
             <Fact label="Trailer configuration" value={operation.vehicle.trailerConfiguration ?? "—"} />
           </div>
         </Section>
+
+        {detailQuery.data?.driverRecord ? <Section title="Driver record">
+          <div className="grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-3">
+            <Fact label="Full name" value={detailQuery.data.driverRecord.fullName} />
+            <Fact label="Document" value={detailQuery.data.driverRecord.documentType === "PASSPORT" ? "Passport" : "National ID"} />
+            <Fact label="Document number" value={<span className="font-mono">{detailQuery.data.driverRecord.documentNumber}</span>} />
+            <Fact label="Issuing country" value={detailQuery.data.driverRecord.issuingCountry} />
+          </div>
+          {detailQuery.data.driverRecord.signatureStrokes.length ? <div className="mt-4 rounded-md border border-border bg-muted/30 p-3"><SignaturePadPreview className="max-h-24 text-foreground" strokes={detailQuery.data.driverRecord.signatureStrokes} /></div> : null}
+        </Section> : null}
 
         <Section title="Assessment and payment">
           {operation.assessment ? <div className="space-y-3">

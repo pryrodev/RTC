@@ -55,6 +55,7 @@ const initialQuery: Query = {
 };
 
 function operationStatusLabel(status: string) {
+  if (status === "EXIT_RECORDED") return "Exit recorded";
   if (status === "READY_FOR_CLEARANCE") return "Payment complete";
   if (status === "RTC_RELEASED") return "Legacy release record";
   if (status === "CLEARED") return "Cleared";
@@ -62,7 +63,7 @@ function operationStatusLabel(status: string) {
 }
 
 function statusVariant(status: string, kind: "operation" | "payment"): "success-light" | "warning-light" | "destructive-light" | "info-light" | "outline" {
-  if (status === "VERIFIED_PAID" || status === "READY_FOR_CLEARANCE" || status === "RTC_RELEASED" || status === "CLEARED") return "success-light";
+  if (status === "VERIFIED_PAID" || status === "READY_FOR_CLEARANCE" || status === "RTC_RELEASED" || status === "CLEARED" || status === "EXIT_RECORDED") return "success-light";
   if (status === "UNDER_REVIEW" || status === "REVIEW_REQUIRED" || status === "EXPIRED") return "warning-light";
   if (["CANCELLED", "FAILED", "REVERSED", "REFUNDED", "PARTIALLY_REFUNDED"].includes(status)) return "destructive-light";
   if (kind === "payment" && status === "NO_ATTEMPTS") return "outline";
@@ -141,7 +142,7 @@ export default function OperationsManager({ initialData }: { initialData: Operat
           </InputGroup>
           <FilterSelect label="Filter by operation status" value={query.status} onChange={(value) => update("status", value)}>
             <NativeSelectOption value="">All operation statuses</NativeSelectOption>
-            {["INITIATED", "VEHICLE_VERIFIED", "ASSESSED", "AWAITING_PAYMENT", "UNDER_REVIEW", "READY_FOR_CLEARANCE", "RTC_RELEASED", "CLEARED", "CANCELLED"].map((value) => <NativeSelectOption key={value} value={value}>{operationStatusLabel(value)}</NativeSelectOption>)}
+            {["INITIATED", "VEHICLE_VERIFIED", "EXIT_RECORDED", "ASSESSED", "AWAITING_PAYMENT", "UNDER_REVIEW", "READY_FOR_CLEARANCE", "RTC_RELEASED", "CLEARED", "CANCELLED"].map((value) => <NativeSelectOption key={value} value={value}>{operationStatusLabel(value)}</NativeSelectOption>)}
           </FilterSelect>
           <FilterSelect label="Filter by payment status" value={query.paymentStatus} onChange={(value) => update("paymentStatus", value)}>
             <NativeSelectOption value="all">All payment statuses</NativeSelectOption>

@@ -61,6 +61,7 @@ enum TaxExemptionStatus {
 enum OperationStatus {
   INITIATED
   VEHICLE_VERIFIED
+  EXIT_RECORDED
   ASSESSED
   AWAITING_PAYMENT
   UNDER_REVIEW
@@ -482,6 +483,7 @@ model BorderOperation {
   operatorUserId     String
   deviceId           String
   vehicleSnapshot    Json?
+  driverRecordEncrypted String?              @db.Text
   verifiedAt         DateTime?
   assessedAt         DateTime?
   clearedAt          DateTime?

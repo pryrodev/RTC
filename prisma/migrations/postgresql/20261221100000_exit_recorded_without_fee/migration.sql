@@ -1,0 +1,1 @@
+ALTER TYPE "OperationStatus" ADD VALUE 'EXIT_RECORDED';

@@ -1,6 +1,6 @@
 import "server-only";
 
-import { randomBytes } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHmac, randomBytes, randomUUID } from "node:crypto";
 import { Prisma, type OperationStatus, type PaymentAttemptStatus } from "@/generated/postgresql/client";
 import { prisma } from "@/lib/prisma";
 import { createTaxAssessmentSnapshot, reassessNoMatchSnapshot } from "@/modules/tax-rules/calculation-service";
@@ -8,6 +8,7 @@ import {
   assessOperationSchema, createOperationSchema, operationSearchSchema, operationStatusSchema,
   registerOperatorVehicleSchema, verifyVehicleSchema,
   updateOperationMovementSchema, updateOperationCategorySchema, type AssessOperationInput, type OperationSearch,
+  type DriverRecordInput,
 } from "@/modules/operations/schema";
 import { operatorVehicleSearchSchema } from "@/modules/operations/schema";
 import { canTransitionOperation } from "@/modules/operations/state-machine";
@@ -16,6 +17,27 @@ import { verifyOcrReceipt } from "@/modules/ocr/receipt";
 const PAGE_SIZE = 20;
 const EXACT_PLATE_MATCH_PAGE_SIZE = 676; // Maximum combinations of a two-letter issuing-country code.
 function serviceError(message: string, code: string) { return Object.assign(new Error(message), { code }); }
+function driverRecordKey() {
+  const secret = process.env.BETTER_AUTH_SECRET;
+  if (!secret || secret.length < 32) throw serviceError("Driver record encryption is not configured.", "DRIVER_RECORD_ENCRYPTION_UNAVAILABLE");
+  return createHmac("sha256", secret).update("rtc:operation-driver-record:v1").digest();
+}
+function encryptDriverRecord(value: unknown, operationId: string) {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", driverRecordKey(), iv);
+  cipher.setAAD(Buffer.from(operationId, "utf8"));
+  const ciphertext = Buffer.concat([cipher.update(JSON.stringify(value), "utf8"), cipher.final()]);
+  return `v1.${iv.toString("base64url")}.${cipher.getAuthTag().toString("base64url")}.${ciphertext.toString("base64url")}`;
+}
+function decryptDriverRecord(value: string | null, operationId: string): DriverRecordInput | null {
+  if (!value) return null;
+  const [version, encodedIv, encodedTag, encodedCiphertext] = value.split(".");
+  if (version !== "v1" || !encodedIv || !encodedTag || !encodedCiphertext) throw serviceError("Stored driver record could not be opened.", "DRIVER_RECORD_UNREADABLE");
+  const decipher = createDecipheriv("aes-256-gcm", driverRecordKey(), Buffer.from(encodedIv, "base64url"));
+  decipher.setAAD(Buffer.from(operationId, "utf8"));
+  decipher.setAuthTag(Buffer.from(encodedTag, "base64url"));
+  return JSON.parse(Buffer.concat([decipher.update(Buffer.from(encodedCiphertext, "base64url")), decipher.final()]).toString("utf8")) as DriverRecordInput;
+}
 function dateStart(date: string) { return new Date(`${date}T00:00:00.000Z`); }
 function dateEndExclusive(date: string) { const value = dateStart(date); value.setUTCDate(value.getUTCDate() + 1); return value; }
 function safeJsonRecord(value: Prisma.JsonValue | null) { return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, Prisma.JsonValue> : {}; }
@@ -216,15 +238,21 @@ export async function createOperation(input: unknown, actorUserId: string, borde
     if (ocrReceipt && confirmedPlate !== vehicle.normalizedPlate) throw serviceError("The selected vehicle does not match the confirmed OCR plate.", "OCR_PLATE_MISMATCH");
     const reference = createOperationReference();
     const verifiedAt = new Date();
+    const isExit = data.movementDirection === "EXIT";
+    const operationId = randomUUID();
     const operation = await tx.borderOperation.create({ data: {
+      id: operationId,
       reference, idempotencyKey: data.idempotencyKey, movementDirection: data.movementDirection, movementSequence,
-      status: "VEHICLE_VERIFIED", verifiedAt,
+      status: isExit ? "EXIT_RECORDED" : "VEHICLE_VERIFIED", verifiedAt,
       vehicleSnapshot: { normalizedPlate: vehicle.normalizedPlate, issuingCountry: vehicle.issuingCountry, categoryId: vehicle.categoryId, categoryCode: vehicle.category.code, categoryName: vehicle.category.name, groupCode: vehicle.category.group.code, groupName: vehicle.category.group.name, grossWeight: vehicle.grossWeight?.toString() ?? null, axleCount: vehicle.axleCount, seatingCapacity: vehicle.seatingCapacity, vehicleUsage: vehicle.vehicleUsage, trailerConfiguration: vehicle.trailerConfiguration, verifiedAt: verifiedAt.toISOString() },
+      driverRecordEncrypted: encryptDriverRecord(data.driverRecord, operationId),
       identificationMethod,
       vehicleId: vehicle.id, borderPostId, operatorUserId: actorUserId, deviceId,
       events: { create: [
         { actorUserId, eventType: "OPERATION_INITIATED", toStatus: "INITIATED", summary: "Started a border operation." },
-        { actorUserId, eventType: "VEHICLE_MATCHED", fromStatus: "INITIATED", toStatus: "VEHICLE_VERIFIED", summary: "Operator matched the identified plate to the registry vehicle and recorded the movement." },
+        { actorUserId, eventType: isExit ? "EXIT_MOVEMENT_RECORDED" : "VEHICLE_MATCHED", fromStatus: "INITIATED", toStatus: isExit ? "EXIT_RECORDED" : "VEHICLE_VERIFIED", summary: isExit
+          ? "Operator matched the vehicle and recorded its exit. FER assessment and payment are not due on exit."
+          : "Operator matched the identified plate to the registry vehicle and recorded the movement." },
       ] },
       ...(ocrReceipt ? { ocrEvidence: { create: {
         receiptId: ocrReceipt.id, provider: ocrReceipt.provider, model: ocrReceipt.model,
@@ -237,12 +265,15 @@ export async function createOperation(input: unknown, actorUserId: string, borde
       { actorUserId, borderPostId, targetId: operation.id, targetType: "BORDER_OPERATION", action: "VEHICLE_IDENTIFICATION_SOURCE_RECORDED", summary: ocrReceipt
         ? `Plate identification was operator-confirmed from ${ocrReceipt.provider} model ${ocrReceipt.model}; no source image was retained.`
         : "Vehicle identification was entered and confirmed manually." },
+      { actorUserId, borderPostId, targetId: operation.id, targetType: "BORDER_OPERATION", action: "DRIVER_RECORD_CAPTURED", summary: "Operator reviewed the driver's identity fields and captured a signature. Source document image was not retained." },
+      ...(isExit ? [{ actorUserId, borderPostId, targetId: operation.id, targetType: "BORDER_OPERATION", action: "EXIT_MOVEMENT_RECORDED", summary: "Recorded the vehicle exit without creating an FER assessment or payment." }] : []),
     ] });
     return {
       id: operation.id,
       reference: operation.reference,
       movementDirection: operation.movementDirection,
       status: operation.status,
+      driverRecord: data.driverRecord,
       vehicle: {
         id: vehicle.id,
         normalizedPlate: vehicle.normalizedPlate,
@@ -351,6 +382,7 @@ export async function assessOperation(id: string, input: unknown, actorUserId: s
   const data = assessOperationSchema.parse(input) as AssessOperationInput;
   const operation = await prisma.borderOperation.findFirst({ where: { id, borderPostId }, include: { vehicle: { include: { category: true } }, assessment: { select: { id: true, decision: true, idempotencyKey: true } } } });
   if (!operation) throw serviceError("Operation not found.", "NOT_FOUND");
+  if (operation.movementDirection === "EXIT") throw serviceError("FER assessment applies to vehicle entry. This exit movement does not require an assessment or payment.", "EXIT_ASSESSMENT_NOT_REQUIRED");
   const retryingNoMatch = operation.status === "UNDER_REVIEW" && operation.assessment?.decision === "NO_MATCH";
   if (operation.status !== "VEHICLE_VERIFIED" && !retryingNoMatch) {
     if (operation.assessment) {
@@ -452,15 +484,16 @@ export async function updateOperatorOperationMovement(id: string, input: unknown
     }
     const previous = await getLatestVehicleMovement(tx, operation.vehicleId, operation.id);
     assertVehicleMovementCanFollow(data.movementDirection, previous);
-    if (operation.movementDirection === data.movementDirection) return;
     const changed = await tx.borderOperation.updateMany({
       where: { id, borderPostId, operatorUserId: actorUserId, status: "VEHICLE_VERIFIED", movementDirection: operation.movementDirection },
-      data: { movementDirection: data.movementDirection },
+      data: { movementDirection: data.movementDirection, driverRecordEncrypted: encryptDriverRecord(data.driverRecord, operation.id) },
     });
     if (changed.count !== 1) throw serviceError("The operation changed before movement could be updated.", "CONCURRENT_TRANSITION");
-    const summary = `Operator changed movement from ${operation.movementDirection} to ${data.movementDirection} before assessment.`;
-    await tx.operationEvent.create({ data: { operationId: id, actorUserId, eventType: "MOVEMENT_DIRECTION_UPDATED", fromStatus: "VEHICLE_VERIFIED", toStatus: "VEHICLE_VERIFIED", summary } });
-    await audit(tx, actorUserId, borderPostId, id, "MOVEMENT_DIRECTION_UPDATED", summary);
+    const summary = operation.movementDirection === data.movementDirection
+      ? "Operator re-confirmed movement and replaced the encrypted driver record before assessment."
+      : `Operator changed movement from ${operation.movementDirection} to ${data.movementDirection} and re-captured the driver record before assessment.`;
+    await tx.operationEvent.create({ data: { operationId: id, actorUserId, eventType: "MOVEMENT_AND_DRIVER_RECORD_UPDATED", fromStatus: "VEHICLE_VERIFIED", toStatus: "VEHICLE_VERIFIED", summary } });
+    await audit(tx, actorUserId, borderPostId, id, "MOVEMENT_AND_DRIVER_RECORD_UPDATED", summary);
   }, { isolationLevel: "Serializable", maxWait: 5_000, timeout: 10_000 }));
   const operation = await prisma.borderOperation.findFirst({ where: { id, borderPostId, operatorUserId: actorUserId }, include: fullOperationInclude });
   if (!operation) throw serviceError("Operation not found.", "NOT_FOUND");
@@ -545,7 +578,7 @@ export async function cancelOperation(id: string, actorUserId: string, reason: s
       where: { id, ...(scope.borderPostId ? { borderPostId: scope.borderPostId } : {}) },
     });
     if (!operation) throw serviceError("Operation not found.", "NOT_FOUND");
-    if (operation.status === "CLEARED" || operation.status === "RTC_RELEASED" || operation.status === "CANCELLED" || operation.status === "READY_FOR_CLEARANCE") throw serviceError("This operation cannot be cancelled in its current state.", "INVALID_TRANSITION");
+    if (operation.status === "EXIT_RECORDED" || operation.status === "CLEARED" || operation.status === "RTC_RELEASED" || operation.status === "CANCELLED" || operation.status === "READY_FOR_CLEARANCE") throw serviceError("This operation cannot be cancelled in its current state.", "INVALID_TRANSITION");
     if (!scope.admin && operation.operatorUserId !== actorUserId) throw serviceError("Only the creating operator may cancel this operation.", "FORBIDDEN");
     const latest = await getLatestVehicleMovement(tx, operation.vehicleId);
     if (latest?.id !== operation.id) {
@@ -686,6 +719,7 @@ function serializeOperationDetail(operation: Prisma.BorderOperationGetPayload<{ 
       operations: [],
     },
     vehicleSnapshot: operation.vehicleSnapshot,
+    driverRecord: decryptDriverRecord(operation.driverRecordEncrypted, operation.id),
     verifiedAt: operation.verifiedAt?.toISOString() ?? null,
     assessedAt: operation.assessedAt?.toISOString() ?? null,
     clearedAt: operation.clearedAt?.toISOString() ?? null,

@@ -22,7 +22,7 @@ export const reportFiltersSchema = z.object({
   currency: optional(z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/)),
   paymentMethod: optional(z.string().trim().max(40)),
   paymentStatus: optional(z.enum(["CREATED", "PENDING", "PROCESSING", "VERIFIED_PAID", "FAILED", "EXPIRED", "CANCELLED", "REVIEW_REQUIRED", "REVERSED", "REFUNDED", "PARTIALLY_REFUNDED"])),
-  operationStatus: optional(z.enum(["INITIATED", "VEHICLE_VERIFIED", "ASSESSED", "AWAITING_PAYMENT", "UNDER_REVIEW", "READY_FOR_CLEARANCE", "RTC_RELEASED", "CLEARED", "CANCELLED"])),
+  operationStatus: optional(z.enum(["INITIATED", "VEHICLE_VERIFIED", "EXIT_RECORDED", "ASSESSED", "AWAITING_PAYMENT", "UNDER_REVIEW", "READY_FOR_CLEARANCE", "RTC_RELEASED", "CLEARED", "CANCELLED"])),
 }).superRefine((filters, context) => {
   if (filters.startDate && filters.endDate && filters.endDate < filters.startDate) {
     context.addIssue({ code: "custom", path: ["endDate"], message: "End date must not come before the start date." });

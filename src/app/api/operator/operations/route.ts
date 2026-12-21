@@ -29,11 +29,10 @@ export async function POST(request: Request) {
     const operation = await createOperation(body, access.actorUserId, access.borderPostId, access.deviceId);
     return Response.json({ operation }, { status: 201, headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {
-    // Keep identifiers and payloads out of logs; the database error code is enough
-    // to diagnose expected persistence failures without logging operator data.
+    // Driver identity fields and signatures are sensitive. Log error codes only,
+    // never database/error messages that might contain submitted values.
     console.error("[operator-operation:create] failed", {
       name: error instanceof Error ? error.name : "UnknownError",
-      message: error instanceof Error ? error.message.replace(/[\r\n\t]+/g, " ").slice(0, 300) : undefined,
       code: typeof error === "object" && error !== null && "code" in error ? error.code : undefined,
       databaseCode: typeof error === "object" && error !== null && "cause" in error
         && typeof error.cause === "object" && error.cause !== null && "code" in error.cause

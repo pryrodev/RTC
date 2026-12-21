@@ -21,6 +21,7 @@ export async function initiatePayment(input: { assessmentId: string; idempotency
     include: { lines: true, paymentAttempts: { orderBy: { createdAt: "desc" } }, operation: { include: { vehicle: true, borderPost: true } } },
   });
   if (!assessment?.operation || assessment.operation.borderPostId !== actor.borderPostId) throw paymentError("Assessment not found.", "NOT_FOUND");
+  if (assessment.operation.movementDirection === "EXIT") throw paymentError("FER payment is only due when a vehicle enters Rwanda.", "EXIT_PAYMENT_NOT_REQUIRED");
   if (assessment.decision !== "APPLICABLE" || assessment.operation.status !== "AWAITING_PAYMENT") throw paymentError("This assessment is not eligible for payment.", "INVALID_ASSESSMENT");
   if (!assessment.lines.length || assessment.lines.some((line) => line.amount.lte(0))) throw paymentError("Assessment has no valid payable amount.", "INVALID_AMOUNT");
   const currencies = [...new Set(assessment.lines.map((line) => line.currency.toUpperCase()))];
@@ -44,7 +45,7 @@ export async function initiatePayment(input: { assessmentId: string; idempotency
   try {
     attempt = await prisma.$transaction(async (tx) => {
       const latest = await tx.taxAssessment.findUnique({ where: { id: assessment.id }, include: { paymentAttempts: true, operation: true } });
-      if (!latest?.operation || latest.operation.borderPostId !== actor.borderPostId || latest.operation.status !== "AWAITING_PAYMENT") throw paymentError("Assessment eligibility changed. Refresh and try again.", "CONCURRENT_CHANGE");
+      if (!latest?.operation || latest.operation.borderPostId !== actor.borderPostId || latest.operation.movementDirection === "EXIT" || latest.operation.status !== "AWAITING_PAYMENT") throw paymentError("Assessment eligibility changed. Refresh and try again.", "CONCURRENT_CHANGE");
       if (latest.paymentAttempts.some((row) => ["CREATED", "PENDING", "PROCESSING", "REVIEW_REQUIRED", "VERIFIED_PAID"].includes(row.status))) throw paymentError("An earlier payment attempt is unresolved or already verified.", "PAYMENT_PENDING");
       const created = await tx.paymentAttempt.create({ data: {
         assessmentId: assessment.id, provider: "PESAPAL", merchantReference: merchantReference(),

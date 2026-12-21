@@ -4,7 +4,7 @@ import { Prisma } from "@/generated/postgresql/client";
 import { prisma } from "@/lib/prisma";
 import { kigaliDate, kigaliDateBoundary, reportFiltersSchema, resolveReportRange } from "@/modules/reports/schema";
 
-const operationStatuses = ["INITIATED", "VEHICLE_VERIFIED", "ASSESSED", "AWAITING_PAYMENT", "UNDER_REVIEW", "READY_FOR_CLEARANCE", "RTC_RELEASED", "CLEARED", "CANCELLED"] as const;
+const operationStatuses = ["INITIATED", "VEHICLE_VERIFIED", "EXIT_RECORDED", "ASSESSED", "AWAITING_PAYMENT", "UNDER_REVIEW", "READY_FOR_CLEARANCE", "RTC_RELEASED", "CLEARED", "CANCELLED"] as const;
 const paymentStatuses = ["CREATED", "PENDING", "PROCESSING", "VERIFIED_PAID", "FAILED", "EXPIRED", "CANCELLED", "REVIEW_REQUIRED", "REVERSED", "REFUNDED", "PARTIALLY_REFUNDED"] as const;
 
 function dateAfter(date: string) {

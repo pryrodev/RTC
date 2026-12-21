@@ -3,9 +3,22 @@ import { z } from "zod";
 const country = z.string().trim().toUpperCase().regex(/^[A-Z]{2}$/);
 const plate = z.string().trim().toUpperCase().regex(/^[A-Z0-9\s-]{2,40}$/).transform((value) => value.replace(/[\s-]+/g, "")).pipe(z.string().regex(/^[A-Z0-9]{2,32}$/));
 const safeKey = z.string().trim().min(8).max(100).regex(/^[A-Za-z0-9:_-]+$/);
+const signaturePointSchema = z.tuple([z.number().finite().min(-100).max(5000), z.number().finite().min(-100).max(5000), z.number().finite().min(0).max(100)]);
+const signatureStrokeSchema = z.object({ points: z.array(signaturePointSchema).min(1).max(2000), color: z.string().regex(/^#[0-9a-fA-F]{3,8}$/).optional() });
+const driverRecordSchema = z.object({
+  fullName: z.string().trim().min(2).max(160),
+  documentType: z.enum(["NATIONAL_ID", "PASSPORT"]),
+  documentNumber: z.string().trim().toUpperCase().min(3).max(64).regex(/^[A-Z0-9\- ]+$/),
+  issuingCountry: country,
+  signatureStrokes: z.array(signatureStrokeSchema).min(1).max(100),
+}).superRefine((value, context) => {
+  if (value.signatureStrokes.reduce((total, stroke) => total + stroke.points.length, 0) > 10_000) {
+    context.addIssue({ code: "custom", path: ["signatureStrokes"], message: "The signature is too large. Please sign again." });
+  }
+});
 
 export const operationStatusSchema = z.enum([
-  "INITIATED", "VEHICLE_VERIFIED", "ASSESSED", "AWAITING_PAYMENT", "UNDER_REVIEW", "READY_FOR_CLEARANCE", "RTC_RELEASED", "CLEARED", "CANCELLED",
+  "INITIATED", "VEHICLE_VERIFIED", "EXIT_RECORDED", "ASSESSED", "AWAITING_PAYMENT", "UNDER_REVIEW", "READY_FOR_CLEARANCE", "RTC_RELEASED", "CLEARED", "CANCELLED",
 ]);
 export const paymentStatusFilterSchema = z.enum(["all", "NO_ATTEMPTS", "CREATED", "PENDING", "VERIFIED_PAID", "FAILED", "EXPIRED", "REVIEW_REQUIRED", "REVERSED", "REFUNDED"]);
 
@@ -22,6 +35,7 @@ export const operationSearchSchema = z.object({
 
 export const createOperationSchema = z.object({
   vehicleId: z.uuid(), movementDirection: z.enum(["ENTRY", "EXIT"]), idempotencyKey: safeKey,
+  driverRecord: driverRecordSchema,
   identification: z.object({ method: z.enum(["OCR", "MANUAL"]), ocrReceipt: z.string().max(2000).optional(), confirmedPlate: plate.optional() }).optional(),
 }).superRefine((data, context) => {
   if (data.identification?.method === "OCR" && !data.identification.ocrReceipt) context.addIssue({ code: "custom", path: ["identification", "ocrReceipt"], message: "Rescan the plate or use manual identification." });
@@ -32,7 +46,7 @@ export const assessOperationSchema = z.object({
   idempotencyKey: safeKey,
   currency: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/).optional(),
 });
-export const updateOperationMovementSchema = z.object({ movementDirection: z.enum(["ENTRY", "EXIT"]) });
+export const updateOperationMovementSchema = z.object({ movementDirection: z.enum(["ENTRY", "EXIT"]), driverRecord: driverRecordSchema });
 export const updateOperationCategorySchema = z.object({ categoryId: z.uuid() });
 export const operationReasonSchema = z.object({ reason: z.string().trim().min(5).max(2000) });
 export const operatorVehicleSearchSchema = z.object({ search: z.string().trim().max(100).default(""), issuingCountry: country.optional(), exact: z.enum(["true"]).optional(), page: z.coerce.number().int().min(1).default(1) }).refine((value) => value.exact !== "true" || value.search.length > 0, { message: "Enter a plate for an exact vehicle lookup.", path: ["search"] });
@@ -53,4 +67,5 @@ export const registerOperatorVehicleSchema = z.object({
 
 export type OperationSearch = z.infer<typeof operationSearchSchema>;
 export type CreateOperationInput = z.infer<typeof createOperationSchema>;
+export type DriverRecordInput = z.infer<typeof driverRecordSchema>;
 export type AssessOperationInput = z.infer<typeof assessOperationSchema>;

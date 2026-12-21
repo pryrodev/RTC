@@ -23,13 +23,16 @@ try:
         from fast_alpr.default_detector import DefaultDetector
         from fast_alpr.default_ocr import DefaultOCR
 
-        detector = DefaultDetector(
-            model_name=os.environ.get(
-                "FASTALPR_DETECTOR_MODEL", "yolo-v9-t-384-license-plate-end2end"
-            ),
-            providers=["CPUExecutionProvider"],
-        )
+        detector = None
+        if os.environ.get("OCR_PROVIDER") in ("fastalpr", "nvidia"):
+            detector = DefaultDetector(
+                model_name=os.environ.get(
+                    "FASTALPR_DETECTOR_MODEL", "yolo-v9-t-384-license-plate-end2end"
+                ),
+                providers=["CPUExecutionProvider"],
+            )
         alpr = None
+        document_ocr = None
         if os.environ.get("OCR_PROVIDER") == "fastalpr":
             ocr = DefaultOCR(
                 hub_ocr_model=os.environ.get("FASTALPR_OCR_MODEL", "cct-xs-v2-global-model"),
@@ -54,8 +57,29 @@ for raw_line in sys.stdin:
         request = json.loads(raw_line)
         request_id = request.get("id")
         task = request.get("task", "recognize")
+        if not isinstance(request_id, str) or task not in ("recognize", "recognize_crop", "detect", "document", "warm_document"):
+            raise ValueError("Invalid worker request.")
+
+        if task == "warm_document":
+            with redirect_stdout(sys.stderr):
+                if document_ocr is None:
+                    from paddleocr import PaddleOCR
+
+                    document_ocr = PaddleOCR(
+                        lang="en",
+                        ocr_version="PP-OCRv5",
+                        text_detection_model_name="PP-OCRv5_mobile_det",
+                        text_recognition_model_name="PP-OCRv5_mobile_rec",
+                        device="cpu",
+                        use_doc_orientation_classify=False,
+                        use_doc_unwarping=False,
+                        use_textline_orientation=False,
+                    )
+            write_message({"type": "result", "id": request_id, "task": task, "lines": []})
+            continue
+
         encoded = request.get("imageBase64")
-        if not isinstance(request_id, str) or not isinstance(encoded, str) or task not in ("recognize", "recognize_crop", "detect"):
+        if not isinstance(encoded, str) or task not in ("recognize", "recognize_crop", "detect", "document"):
             raise ValueError("Invalid worker request.")
 
         image_bytes = base64.b64decode(encoded, validate=True)
@@ -68,7 +92,41 @@ for raw_line in sys.stdin:
             raise ValueError("Image decode failed.")
 
         height, width = image.shape[:2]
+        if task == "document":
+            document_type = request.get("documentType")
+            if document_type not in ("NATIONAL_ID", "PASSPORT"):
+                raise ValueError("Invalid document type.")
+            with redirect_stdout(sys.stderr):
+                if document_ocr is None:
+                    from paddleocr import PaddleOCR
+
+                    document_ocr = PaddleOCR(
+                        lang="en",
+                        ocr_version="PP-OCRv5",
+                        text_detection_model_name="PP-OCRv5_mobile_det",
+                        text_recognition_model_name="PP-OCRv5_mobile_rec",
+                        device="cpu",
+                        use_doc_orientation_classify=False,
+                        use_doc_unwarping=False,
+                        use_textline_orientation=False,
+                    )
+                results = document_ocr.predict(image)
+            lines: list[str] = []
+            for result in results[:1]:
+                output = getattr(result, "json", None)
+                if not isinstance(output, dict):
+                    continue
+                details = output.get("res", output)
+                if not isinstance(details, dict):
+                    continue
+                text_lines = details.get("rec_texts", [])
+                if isinstance(text_lines, list):
+                    lines = [item.strip()[:200] for item in text_lines if isinstance(item, str) and item.strip()][:150]
+            write_message({"type": "result", "id": request_id, "task": task, "lines": lines})
+            continue
         if task == "detect":
+            if detector is None:
+                raise ValueError("Local plate detection is not enabled.")
             with redirect_stdout(sys.stderr):
                 detections = detector.predict(image)
             regions: list[dict[str, object]] = []
@@ -90,6 +148,8 @@ for raw_line in sys.stdin:
 
         with redirect_stdout(sys.stderr):
             if alpr is None:
+                if detector is None:
+                    raise ValueError("Local plate recognition is not enabled.")
                 ocr = DefaultOCR(
                     hub_ocr_model=os.environ.get("FASTALPR_OCR_MODEL", "cct-xs-v2-global-model"),
                     device="cpu",

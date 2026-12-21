@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const ocrDocumentTypeSchema = z.enum(["VEHICLE_REGISTRATION", "IDENTITY_DOCUMENT", "OTHER"]);
+export const ocrDocumentTypeSchema = z.enum(["NATIONAL_ID", "PASSPORT"]);
 
 export const ocrImageLimits = {
   maxBytes: 8 * 1024 * 1024,
