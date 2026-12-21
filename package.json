@@ -7,7 +7,7 @@
   "scripts": {
     "dev": "next dev --port 3002",
     "build": "pnpm run db:generate && next build",
-    "start": "node .next/standalone/server.js",
+    "start": "next start",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",

@@ -3,16 +3,12 @@ import { createOperatorOperation } from "../api/create-operator-operation";
 import { assessOperatorOperation } from "../api/assess-operator-operation";
 import { verifyOperatorVehicle } from "../api/verify-operator-vehicle";
 import { updateOperatorOperationMovement } from "../api/update-operator-operation-movement";
+import { updateOperatorOperationCategory } from "../api/update-operator-operation-category";
 import { operatorOperationKeys, operatorOverviewKeys } from "../query-keys";
 
 export function useCreateOperatorOperation() {
-  const queryClient = useQueryClient();
   return useMutation({
     mutationFn: createOperatorOperation,
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: operatorOperationKeys.lists() });
-      void queryClient.invalidateQueries({ queryKey: operatorOverviewKeys.all });
-    },
   });
 }
 
@@ -44,6 +40,18 @@ export function useUpdateOperatorOperationMovement() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: updateOperatorOperationMovement,
+    onSuccess: (result) => {
+      void queryClient.invalidateQueries({ queryKey: operatorOperationKeys.detail(result.operation.id) });
+      void queryClient.invalidateQueries({ queryKey: operatorOperationKeys.lists() });
+      void queryClient.invalidateQueries({ queryKey: operatorOverviewKeys.all });
+    },
+  });
+}
+
+export function useUpdateOperatorOperationCategory() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: updateOperatorOperationCategory,
     onSuccess: (result) => {
       void queryClient.invalidateQueries({ queryKey: operatorOperationKeys.detail(result.operation.id) });
       void queryClient.invalidateQueries({ queryKey: operatorOperationKeys.lists() });

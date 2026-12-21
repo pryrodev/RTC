@@ -7,7 +7,7 @@ import { Menu } from "@base-ui/react/menu";
 import { Tooltip } from "@base-ui/react/tooltip";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/reui/badge";
-import { Frame, FrameFooter, FrameHeader, FramePanel, FrameTitle } from "@/components/reui/frame";
+import { Frame, FrameFooter, FrameHeader, FramePanel } from "@/components/reui/frame";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { createTaxRuleSchema, updateTaxRuleSchema } from "@/modules/tax-rules/schema";
 import { Dialog, Field, FormActions, inputClass, Notice, Pagination, ReadOnlyCode } from "@/app/admin/categories/catalog-ui";
@@ -196,7 +196,7 @@ const TaxRuleManager = forwardRef<TaxRuleManagerHandle, Props>(function TaxRuleM
     <Frame aria-busy={loading} aria-label="Tax rule list" className="gap-0" spacing="sm">
       <FrameHeader className="gap-3">
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-baseline gap-3"><FrameTitle>Rules</FrameTitle><p className="text-xs text-muted-foreground" aria-label="Total rule versions">{data.summary.total} versions</p></div>
+          <p className="text-sm text-muted-foreground" aria-label="Total rule versions">{data.summary.total} versions</p>
           {hasFilters ? <Button onClick={clearFilters} size="xs" type="button" variant="ghost">Clear filters</Button> : null}
         </div>
         <div className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-[minmax(16rem,2fr)_repeat(3,minmax(10rem,1fr))]">

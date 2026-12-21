@@ -8,9 +8,11 @@ store
 .env*
 !.env.example
 .venv
+ocr-worker/.venv
 .uv-cache
 .uv-python
 .model-home
+ocr-worker/.model-home
 __pycache__
 *.py[cod]
 *.tsbuildinfo

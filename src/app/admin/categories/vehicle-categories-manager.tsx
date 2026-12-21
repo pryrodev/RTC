@@ -1,14 +1,22 @@
 "use client";
 
 import { useMemo, useState, type FormEvent } from "react";
+import { Tabs } from "@base-ui/react/tabs";
 import { notifySuccess } from "@/lib/notifications";
-import { Bike, BusFront, CarFront, Check, CircleHelp, CirclePlus, Construction, Pencil, Search, Shapes, Tags, Tractor, Truck, X, type LucideIcon } from "lucide-react";
+import { Bike, BusFront, CarFront, Check, CircleHelp, CirclePlus, CircleSlash, Construction, Pencil, Search, Shapes, Tags, Tractor, Truck, type LucideIcon } from "lucide-react";
 import { createVehicleCategorySchema, generateVehicleClassificationCode, updateVehicleCategorySchema } from "@/modules/categories/schema";
 import VehicleGroupsManager from "./vehicle-groups-manager";
-import { ActiveField, Dialog, Field, FormActions, Notice, Pagination, ReadOnlyCode, SummaryCard, inputClass } from "./catalog-ui";
+import { ActiveField, Dialog, Field, FormActions, IconAction, Notice, Pagination, ReadOnlyCode, StatusBadge, SummaryCard, inputClass } from "./catalog-ui";
 import type { VehicleCategoryPageData, VehicleCategoryRecord, VehicleGroupPageData } from "./types";
 import { useAdminResourceMutation } from "@/features/admin/shared/hooks/use-admin-resource-mutation";
 import { useAdminResourceQuery } from "@/features/admin/shared/hooks/use-admin-resource-query";
+import { Frame, FrameFooter, FrameHeader, FramePanel, FrameTitle } from "@/components/reui/frame";
+import { StatCardGroup } from "@/components/reui/stat-card";
+import { Button } from "@/components/ui/button";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Textarea } from "@/components/ui/textarea";
 
 type Props = { initialData: VehicleCategoryPageData; initialGroups: VehicleGroupPageData };
 type Tab = "categories" | "groups";
@@ -116,82 +124,74 @@ export default function VehicleCategoriesManager({ initialData, initialGroups }:
     setError(null);
   }
 
+  const hasFilters = Boolean(search || groupId || status !== "all");
+  const clearFilters = () => { setSearch(""); setGroupId(""); setStatus("all"); setPage(1); };
+
   return (
-    <div className="space-y-6">
-      <header className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
-        <div><p className="text-[10px] font-semibold uppercase tracking-[0.17em] text-foreground">Rules & records</p><h2 className="mt-1.5 text-2xl font-semibold tracking-tight text-slate-950">Vehicle classification</h2><p className="mt-1.5 max-w-2xl text-sm leading-6 text-slate-500">Manage vehicle groups and categories. These proposed internal codes do not define official classifications or tax rules.</p></div>
-      </header>
+    <div className="min-w-0 space-y-5">
+      <Tabs.Root className="flex min-w-0 flex-col gap-5" onValueChange={(value) => switchTab(value as Tab)} value={tab}>
+        <Tabs.List aria-label="Vehicle classification sections" className="flex w-full gap-1 border-b border-border sm:w-fit">
+          <Tabs.Tab className="inline-flex min-h-11 flex-1 items-center justify-center border-b-2 border-transparent px-3 text-sm font-medium text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-[active]:border-primary data-[active]:text-foreground sm:flex-none" value="categories"><Tags aria-hidden="true" className="mr-2 size-4" />Categories</Tabs.Tab>
+          <Tabs.Tab className="inline-flex min-h-11 flex-1 items-center justify-center border-b-2 border-transparent px-3 text-sm font-medium text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-[active]:border-primary data-[active]:text-foreground sm:flex-none" value="groups"><Shapes aria-hidden="true" className="mr-2 size-4" />Vehicle groups</Tabs.Tab>
+        </Tabs.List>
 
-      <div aria-label="Vehicle classification sections" className="flex w-full gap-1 rounded-xl border border-slate-200 bg-white p-1 sm:w-fit" role="tablist">
-        <button aria-controls="categories-panel" aria-selected={tab === "categories"} className={`inline-flex h-9 flex-1 items-center justify-center gap-2 rounded-lg px-3 text-xs font-semibold transition sm:flex-none ${tab === "categories" ? "bg-primary text-primary-foreground shadow-sm" : "text-slate-500 hover:bg-slate-50 hover:text-slate-800"}`} id="categories-tab" onClick={() => switchTab("categories")} role="tab" type="button"><Tags aria-hidden="true" className="size-4" />Categories</button>
-        <button aria-controls="groups-panel" aria-selected={tab === "groups"} className={`inline-flex h-9 flex-1 items-center justify-center gap-2 rounded-lg px-3 text-xs font-semibold transition sm:flex-none ${tab === "groups" ? "bg-primary text-primary-foreground shadow-sm" : "text-slate-500 hover:bg-slate-50 hover:text-slate-800"}`} id="groups-tab" onClick={() => switchTab("groups")} role="tab" type="button"><Shapes aria-hidden="true" className="size-4" />Vehicle groups</button>
-      </div>
-
-      {tab === "categories" ? <section aria-labelledby="categories-tab" className="space-y-6" id="categories-panel" role="tabpanel">
-        <div className="flex justify-end"><button className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-primary px-4 text-xs font-semibold text-primary-foreground shadow-sm transition hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50" disabled={!data.groups.some((group) => group.active)} onClick={openCreate} type="button"><CirclePlus aria-hidden="true" className="size-4" />Add category</button></div>
-
-        <section aria-label="Category summary" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          <SummaryCard icon={Tags} label="Total categories" value={data.summary.total} tone="blue" />
-          <SummaryCard icon={Check} label="Active categories" value={data.summary.active} tone="green" />
-          <SummaryCard icon={X} label="Inactive categories" value={data.summary.inactive} tone="slate" />
-          <SummaryCard icon={Shapes} label="Total vehicle groups" value={data.summary.groups} tone="blue" />
-        </section>
-
-      {(error || categoriesQuery.isError) && !editor && !statusChange ? <Notice message={error ?? categoriesQuery.error?.message ?? "Categories could not be loaded."} onDismiss={() => setError(null)} tone="error" /> : null}
-
-        <section className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-[0_4px_18px_-14px_rgba(15,23,42,0.3)]" aria-labelledby="category-list-heading">
-          <div className="flex flex-col gap-3 border-b border-slate-100 p-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
-            <div><h3 className="text-sm font-semibold text-slate-900" id="category-list-heading">Vehicle categories</h3><p className="mt-1 text-[11px] text-slate-500">{data.total} {data.total === 1 ? "category" : "categories"} matching the selected filters</p></div>
-            <div className="flex flex-col gap-2 sm:flex-row">
-              <label className="relative block sm:w-[230px]"><span className="sr-only">Search category name or code</span><Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" /><input className={inputClass + " pl-9 pr-3 text-xs placeholder:text-slate-400"} onChange={(event) => { setSearch(event.target.value); setPage(1); }} placeholder="Search name or code" type="search" value={search} /></label>
-              <label><span className="sr-only">Filter category by group</span><select className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs text-slate-700 outline-none focus:border-ring/50 focus:ring-4 focus:ring-ring/10 sm:w-[190px]" onChange={(event) => { setGroupId(event.target.value); setPage(1); }} value={groupId}><option value="">All vehicle groups</option>{data.groups.map((group) => <option key={group.id} value={group.id}>{group.name}{group.active ? "" : " (inactive)"}</option>)}</select></label>
-              <label><span className="sr-only">Filter category status</span><select className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs text-slate-700 outline-none focus:border-ring/50 focus:ring-4 focus:ring-ring/10 sm:w-[140px]" onChange={(event) => { setStatus(event.target.value as typeof status); setPage(1); }} value={status}><option value="all">All statuses</option><option value="active">Active only</option><option value="inactive">Inactive only</option></select></label>
+      <Tabs.Panel className="min-w-0" keepMounted value="categories">
+        <StatCardGroup>
+          <SummaryCard icon={Tags} label="Active categories" value={data.summary.active} tone="green" />
+          <SummaryCard icon={CircleSlash} label="Inactive categories" value={data.summary.inactive} tone="slate" />
+        </StatCardGroup>
+        {(error || categoriesQuery.isError) && !editor && !statusChange ? <Notice message={error ?? categoriesQuery.error?.message ?? "Categories could not be loaded."} onDismiss={() => setError(null)} tone="error" /> : null}
+        <Frame aria-busy={loading} aria-label="Vehicle categories" className="gap-0" spacing="sm">
+          <FrameHeader className="gap-3">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-baseline gap-3"><FrameTitle>Vehicle categories</FrameTitle><span className="text-sm text-muted-foreground">{data.total} {data.total === 1 ? "category" : "categories"}</span></div>
+              <Button disabled={!data.groups.some((group) => group.active)} onClick={openCreate} size="sm" type="button"><CirclePlus aria-hidden="true" />Add category</Button>
             </div>
-          </div>
+            <div className="grid min-w-0 gap-2 sm:grid-cols-[minmax(16rem,1fr)_14rem_13rem]">
+              <InputGroup className="h-11 sm:h-10"><InputGroupAddon><Search aria-hidden="true" /></InputGroupAddon><InputGroupInput aria-label="Search category name or code" className="h-full text-base" onChange={(event) => { setSearch(event.target.value); setPage(1); }} placeholder="Search categories or codes" type="search" value={search} /></InputGroup>
+              <label><span className="sr-only">Filter categories by vehicle group</span><NativeSelect className="w-full [&_select]:h-10 [&_select]:px-3 [&_select]:pr-9 [&_select]:text-base [&_svg]:right-3 [&_svg]:size-4" onChange={(event) => { setGroupId(event.target.value); setPage(1); }} value={groupId}><NativeSelectOption value="">All vehicle groups</NativeSelectOption>{data.groups.map((group) => <NativeSelectOption key={group.id} value={group.id}>{group.name}{group.active ? "" : " - inactive"}</NativeSelectOption>)}</NativeSelect></label>
+              <label><span className="sr-only">Filter category status</span><NativeSelect className="w-full [&_select]:h-10 [&_select]:px-3 [&_select]:pr-9 [&_select]:text-base [&_svg]:right-3 [&_svg]:size-4" onChange={(event) => { setStatus(event.target.value as typeof status); setPage(1); }} value={status}><NativeSelectOption value="all">All statuses</NativeSelectOption><NativeSelectOption value="active">Active only</NativeSelectOption><NativeSelectOption value="inactive">Inactive only</NativeSelectOption></NativeSelect></label>
+            </div>
+            {hasFilters ? <Button className="w-fit" onClick={clearFilters} size="sm" type="button" variant="ghost">Clear filters</Button> : null}
+          </FrameHeader>
+          <FramePanel className="min-w-0 p-0">
+            {data.items.length ? <Table className="min-w-[900px]">
+              <TableHeader className="bg-muted/60"><TableRow className="border-border/70 hover:bg-transparent"><TableHead className="h-11 px-4">Category</TableHead><TableHead className="h-11 px-4">Code</TableHead><TableHead className="h-11 px-4">Vehicle group</TableHead><TableHead className="h-11 px-4">Status</TableHead><TableHead className="h-11 px-4">Created</TableHead><TableHead className="h-11 px-4 text-right">Actions</TableHead></TableRow></TableHeader>
+              <TableBody aria-busy={loading} className={loading ? "opacity-60 transition-opacity" : undefined}>
+                {data.items.map((category) => { const Icon = categoryIcons[category.code] ?? CircleHelp; return <TableRow className="min-h-16" key={category.id}>
+                  <TableCell className="px-4 py-3"><div className="flex min-w-0 items-center gap-3"><span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary"><Icon aria-hidden="true" className="size-4" /></span><span className="min-w-0"><span className="block truncate font-medium">{category.name}</span>{category.description ? <span className="mt-0.5 block max-w-xs truncate text-sm text-muted-foreground">{category.description}</span> : null}</span></div></TableCell>
+                  <TableCell className="whitespace-nowrap px-4 py-3 font-mono text-sm text-muted-foreground">{category.code}</TableCell>
+                  <TableCell className="px-4 py-3"><span className="block font-medium">{category.group.name}</span><span className="mt-0.5 block text-sm text-muted-foreground">{category.group.code}{category.group.active ? "" : " - inactive group"}</span></TableCell>
+                  <TableCell className="px-4 py-3"><StatusBadge active={category.active} /></TableCell>
+                  <TableCell className="whitespace-nowrap px-4 py-3 text-sm text-muted-foreground">{formatDate(category.createdAt)}</TableCell>
+                  <TableCell className="px-4 py-3"><div className="flex items-center justify-end gap-2"><IconAction label={"Edit " + category.name} onClick={() => openEdit(category)}><Pencil aria-hidden="true" /></IconAction><IconAction disabled={saving} label={category.active ? "Deactivate category" : "Activate category"} onClick={() => { setError(null); setStatusChange({ category, active: !category.active }); }} tone={category.active ? "destructive" : "success"}>{category.active ? <CircleSlash aria-hidden="true" /> : <Check aria-hidden="true" />}</IconAction></div></TableCell>
+                </TableRow>; })}
+              </TableBody>
+            </Table> : <div className="flex min-h-40 flex-col items-center justify-center gap-2 px-4 text-center"><Tags aria-hidden="true" className="size-5 text-muted-foreground" /><p className="text-sm font-medium">No vehicle categories found</p><p className="text-sm text-muted-foreground">{hasFilters ? "Adjust the filters to see more categories." : "Add a category to organize vehicle classifications."}</p>{hasFilters ? <Button onClick={clearFilters} size="sm" type="button" variant="outline">Clear filters</Button> : null}</div>}
+          </FramePanel>
+          {data.items.length ? <FrameFooter className="flex-row items-center justify-between gap-3"><p aria-live="polite" className="text-sm text-muted-foreground">Showing {(data.page - 1) * data.pageSize + 1} - {Math.min(data.page * data.pageSize, data.total)} of {data.total}</p><Pagination page={data.page} pageCount={data.pageCount} loading={loading} onPageChange={setPage} /></FrameFooter> : null}
+        </Frame>
+      </Tabs.Panel>
 
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[900px] text-left">
-              <thead className="bg-slate-50/80"><tr className="text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-400"><th className="px-5 py-3.5">Category</th><th className="px-5 py-3.5">Code</th><th className="px-5 py-3.5">Vehicle group</th><th className="px-5 py-3.5">Status</th><th className="px-5 py-3.5">Created</th><th className="px-5 py-3.5 text-right">Actions</th></tr></thead>
-              <tbody className={loading ? "opacity-50 transition-opacity" : ""}>
-                {data.items.map((category) => {
-                  const Icon = categoryIcons[category.code] ?? CircleHelp;
-                  return <tr className="border-t border-slate-100 text-xs text-slate-700" key={category.id}>
-                    <td className="px-5 py-3.5"><div className="flex items-center gap-3"><span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-sky-50 text-foreground"><Icon aria-hidden="true" className="size-5" /></span><span className="min-w-0"><span className="block truncate font-semibold text-slate-800">{category.name}</span>{category.description ? <span className="mt-0.5 block max-w-[280px] truncate text-[10px] text-slate-500">{category.description}</span> : null}</span></div></td>
-                    <td className="px-5 py-3.5"><span className="rounded-md bg-slate-100 px-2 py-1 font-mono text-[10px] font-semibold tracking-wide text-slate-600">{category.code}</span></td>
-                    <td className="px-5 py-3.5"><span className="block font-medium text-slate-700">{category.group.name}</span><span className="mt-0.5 block text-[10px] text-slate-400">{category.group.code}{category.group.active ? "" : " · inactive group"}</span></td>
-                    <td className="px-5 py-3.5"><StatusBadge active={category.active} /></td>
-                    <td className="whitespace-nowrap px-5 py-3.5 text-slate-500">{formatDate(category.createdAt)}</td>
-                    <td className="px-5 py-3.5"><div className="flex items-center justify-end gap-2"><button className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 text-[11px] font-medium text-slate-600 hover:border-ring/30 hover:bg-sky-50 hover:text-foreground" onClick={() => openEdit(category)} type="button"><Pencil aria-hidden="true" className="size-3" />Edit</button><button className={`h-8 rounded-lg border px-2.5 text-[11px] font-medium disabled:opacity-50 ${category.active ? "border-amber-200 text-amber-700 hover:bg-amber-50" : "border-emerald-200 text-emerald-700 hover:bg-emerald-50"}`} disabled={saving} onClick={() => { setError(null); setStatusChange({ category, active: !category.active }); }} type="button">{category.active ? "Deactivate" : "Activate"}</button></div></td>
-                  </tr>;
-                })}
-                {data.items.length === 0 ? <tr><td className="px-5 py-14 text-center" colSpan={6}><span className="mx-auto flex size-10 items-center justify-center rounded-xl bg-slate-100 text-slate-500"><Tags aria-hidden="true" className="size-5" /></span><p className="mt-3 text-sm font-semibold text-slate-800">No vehicle categories found</p><p className="mt-1 text-xs text-slate-500">Adjust your filters or add a category.</p></td></tr> : null}
-              </tbody>
-            </table>
-          </div>
-          <Pagination page={data.page} pageCount={data.pageCount} loading={loading} onPageChange={setPage} />
-        </section>
-      </section> : <section aria-labelledby="groups-tab" id="groups-panel" role="tabpanel"><VehicleGroupsManager initialData={initialGroups} /></section>}
+      <Tabs.Panel className="min-w-0" keepMounted value="groups"><VehicleGroupsManager initialData={initialGroups} /></Tabs.Panel>
+      </Tabs.Root>
 
-      {editor ? <Dialog title={editor.mode === "create" ? "Add vehicle category" : "Edit vehicle category"} description={editor.mode === "create" ? "Category codes are proposed internal identifiers. Tax rules are managed separately." : `Update ${editor.category.code}. Category codes remain fixed after creation.`} onClose={() => { if (!saving) setEditor(null); }}>
+      {editor ? <Dialog title={editor.mode === "create" ? "Add vehicle category" : "Edit vehicle category"} description={editor.mode === "create" ? "Create an internal vehicle class. Tax rules are managed separately." : "Update " + editor.category.code + ". The code stays fixed after creation."} onClose={() => { if (!saving) setEditor(null); }}>
         <form className="mt-5 space-y-4" onSubmit={(event) => void saveCategory(event)}>
-          <Field label="Category name"><input autoFocus className={inputClass} maxLength={120} onChange={(event) => setName(event.target.value)} required value={name} /></Field>
+          <Field label="Category name"><input autoFocus className={inputClass} maxLength={120} onChange={(event) => setName(event.target.value)} placeholder="For example, Rigid truck" required value={name} /></Field>
           <ReadOnlyCode code={editor.mode === "create" ? generateVehicleClassificationCode(name) : editor.category.code} generated={editor.mode === "create"} />
-          <Field label="Vehicle group"><select className={inputClass + " bg-white"} onChange={(event) => setFormGroupId(event.target.value)} required value={formGroupId}><option disabled value="">Select a vehicle group</option>{data.groups.filter((group) => group.active || (!active && group.id === formGroupId)).map((group) => <option key={group.id} value={group.id}>{group.name} ({group.code})</option>)}</select></Field>
-          <Field label="Description" optional><textarea className="min-h-20 w-full resize-y rounded-xl border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-ring/60 focus:ring-4 focus:ring-ring/10" maxLength={500} onChange={(event) => setDescription(event.target.value)} value={description} /></Field>
+          <Field label="Vehicle group"><NativeSelect className="w-full [&_select]:h-10 [&_select]:px-3 [&_select]:pr-9 [&_select]:text-base [&_svg]:right-3 [&_svg]:size-4" onChange={(event) => setFormGroupId(event.target.value)} required value={formGroupId}><NativeSelectOption disabled value="">Choose a vehicle group</NativeSelectOption>{data.groups.filter((group) => group.active || (!active && group.id === formGroupId)).map((group) => <NativeSelectOption key={group.id} value={group.id}>{group.name} ({group.code})</NativeSelectOption>)}</NativeSelect></Field>
+          <Field label="Description" optional><Textarea className="min-h-20 resize-y px-3 py-2 text-base" maxLength={500} onChange={(event) => setDescription(event.target.value)} placeholder="Add a short note if useful" value={description} /></Field>
           <ActiveField active={active} onChange={setActive} />
-          {error ? <p className="text-xs text-red-700" role="alert">{error}</p> : null}
+          {error ? <p className="text-sm text-destructive" role="alert">{error}</p> : null}
           <FormActions saving={saving} saveLabel={editor.mode === "create" ? "Create category" : "Save category"} onCancel={() => setEditor(null)} />
         </form>
       </Dialog> : null}
 
-      {statusChange ? <Dialog title={statusChange.active ? "Activate category?" : "Deactivate category?"} description={statusChange.active ? `${statusChange.category.name} will be available for new vehicle records.` : `${statusChange.category.name} will no longer be available for new vehicle records. Existing history is retained.`} onClose={() => { if (!saving) setStatusChange(null); }}>
-        {error ? <p className="mt-4 text-xs text-red-700" role="alert">{error}</p> : null}
-        <div className="mt-5 flex justify-end gap-2 border-t border-slate-100 pt-4"><button className="h-9 rounded-xl px-3 text-xs font-medium text-slate-600 hover:bg-slate-100" disabled={saving} onClick={() => setStatusChange(null)} type="button">Cancel</button><button className={`h-9 rounded-xl px-4 text-xs font-semibold text-white disabled:opacity-60 ${statusChange.active ? "bg-emerald-600 hover:bg-emerald-700" : "bg-amber-600 hover:bg-amber-700"}`} disabled={saving} onClick={() => void confirmStatusChange()} type="button">{saving ? "Saving…" : statusChange.active ? "Activate category" : "Deactivate category"}</button></div>
+      {statusChange ? <Dialog title={statusChange.active ? "Activate category?" : "Deactivate category?"} description={statusChange.active ? statusChange.category.name + " will be available for new vehicle records." : statusChange.category.name + " will no longer be available for new vehicle records. Existing history is retained."} onClose={() => { if (!saving) setStatusChange(null); }}>
+        {error ? <p className="mt-4 text-sm text-destructive" role="alert">{error}</p> : null}
+        <div className="mt-5 flex justify-end gap-2 border-t border-border pt-4"><Button disabled={saving} onClick={() => setStatusChange(null)} size="sm" type="button" variant="outline">Cancel</Button><Button disabled={saving} onClick={() => void confirmStatusChange()} size="sm" type="button" variant={statusChange.active ? "default" : "destructive"}>{saving ? "Saving..." : statusChange.active ? "Activate category" : "Deactivate category"}</Button></div>
       </Dialog> : null}
     </div>
   );
-}
-
-function StatusBadge({ active }: { active: boolean }) {
-  return <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[10px] font-semibold ${active ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}><span className={`size-1.5 rounded-full ${active ? "bg-emerald-500" : "bg-slate-400"}`} />{active ? "Active" : "Inactive"}</span>;
 }

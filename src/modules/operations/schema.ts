@@ -33,6 +33,7 @@ export const assessOperationSchema = z.object({
   currency: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/).optional(),
 });
 export const updateOperationMovementSchema = z.object({ movementDirection: z.enum(["ENTRY", "EXIT"]) });
+export const updateOperationCategorySchema = z.object({ categoryId: z.uuid() });
 export const operationReasonSchema = z.object({ reason: z.string().trim().min(5).max(2000) });
 export const operatorVehicleSearchSchema = z.object({ search: z.string().trim().max(100).default(""), issuingCountry: country.optional(), exact: z.enum(["true"]).optional(), page: z.coerce.number().int().min(1).default(1) }).refine((value) => value.exact !== "true" || value.search.length > 0, { message: "Enter a plate for an exact vehicle lookup.", path: ["search"] });
 export const operatorOperationListQuerySchema = z.object({

@@ -141,7 +141,7 @@ export function BorderPaymentChart({ borderName, activity, onRetry }: Props) {
           <Button onClick={onRetry} size="xs" type="button" variant="outline">Retry</Button>
         </div>
       ) : hasPayments ? (
-        <ChartContainer aria-label={`Monthly verified receipt activity at ${borderName} for ${activity.year}`} className="aspect-auto h-20 w-full" config={chartConfig}>
+        <ChartContainer aria-label={`Monthly verified receipt activity at ${borderName} for ${activity.year}`} className="aspect-auto h-20 min-w-0 w-full" config={chartConfig}>
           <BarChart
             accessibilityLayer
             data={activity.points}

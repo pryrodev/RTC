@@ -1,11 +1,35 @@
 "use client";
 
+import { Tooltip } from "@base-ui/react/tooltip";
+import {
+  Ban,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  CirclePlus,
+  Copy,
+  KeyRound,
+  MapPinned,
+  Search,
+  ShieldCheck,
+  ShieldX,
+  Smartphone,
+  X,
+  type LucideIcon,
+} from "lucide-react";
 import { useMemo, useState, type FormEvent, type ReactNode } from "react";
-import { Check, ChevronLeft, ChevronRight, CirclePlus, Copy, KeyRound, MapPinned, Search, ShieldCheck, ShieldX, Smartphone, X, type LucideIcon } from "lucide-react";
-import BorderPostsManager, { type BorderPostPageData } from "../borders/border-posts-manager";
 import { notifyInfo, notifySuccess, notifyWarning } from "@/lib/notifications";
 import { useAdminResourceMutation } from "@/features/admin/shared/hooks/use-admin-resource-mutation";
 import { useAdminResourceQuery } from "@/features/admin/shared/hooks/use-admin-resource-query";
+import { StatCard, StatCardGroup } from "@/components/reui/stat-card";
+import { Badge } from "@/components/reui/badge";
+import { Frame, FrameFooter, FrameHeader, FramePanel, FrameTitle } from "@/components/reui/frame";
+import { Button } from "@/components/ui/button";
+import { Dialog as DialogRoot, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 
 type BorderChoice = { id: string; code: string; name: string };
 type DeviceStatusValue = "ENROLLED" | "APPROVED" | "REVOKED";
@@ -30,17 +54,15 @@ type DevicePageData = {
   pageSize: number;
   pageCount: number;
 };
-type DevicesWorkspaceProps = { initialDevices: DevicePageData; initialBorders: BorderPostPageData; initialSearch?: string };
-type Tab = "devices" | "borders";
+type DevicesWorkspaceProps = { initialDevices: DevicePageData; initialSearch?: string };
 type IssuedCode = { value: string; title: string; description: string };
-type RevokeTarget = Pick<DeviceRecord, "id" | "label" | "borderPost">;
+type DeviceTarget = Pick<DeviceRecord, "id" | "label" | "serialNumber" | "borderPost">;
 
 function formatDate(value: string) {
-  return new Intl.DateTimeFormat("en", { day: "numeric", month: "short", year: "numeric" }).format(new Date(value));
+  return new Intl.DateTimeFormat("en", { day: "numeric", month: "short", year: "numeric", timeZone: "Africa/Kigali" }).format(new Date(value));
 }
 
-export default function DevicesWorkspace({ initialDevices, initialBorders, initialSearch = "" }: DevicesWorkspaceProps) {
-  const [tab, setTab] = useState<Tab>(initialSearch ? "devices" : "borders");
+export default function DevicesWorkspace({ initialDevices, initialSearch = "" }: DevicesWorkspaceProps) {
   const [search, setSearch] = useState(initialSearch);
   const [status, setStatus] = useState<"all" | "enrolled" | "approved" | "revoked">("all");
   const [page, setPage] = useState(1);
@@ -51,8 +73,8 @@ export default function DevicesWorkspace({ initialDevices, initialBorders, initi
   const [model, setModel] = useState("");
   const [assignmentTarget, setAssignmentTarget] = useState<{ device: DeviceRecord; borderPostId: string } | null>(null);
   const [issuedCode, setIssuedCode] = useState<IssuedCode | null>(null);
-  const [revokeTarget, setRevokeTarget] = useState<RevokeTarget | null>(null);
-  const [reissueTarget, setReissueTarget] = useState<RevokeTarget | null>(null);
+  const [revokeTarget, setRevokeTarget] = useState<DeviceTarget | null>(null);
+  const [reissueTarget, setReissueTarget] = useState<DeviceTarget | null>(null);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const params = useMemo(() => new URLSearchParams({ search, status, page: String(page) }), [page, search, status]);
@@ -63,9 +85,12 @@ export default function DevicesWorkspace({ initialDevices, initialBorders, initi
     initialData: search === initialSearch && status === "all" && page === 1 ? initialDevices : undefined,
   });
   const data = deviceQuery.data ?? initialDevices;
-  const savingMutation = useAdminResourceMutation("devices");
-  const saving = savingMutation.isPending;
-  const loading = deviceQuery.isFetching;
+  const mutation = useAdminResourceMutation("devices");
+  const isSaving = mutation.isPending;
+  const isLoading = deviceQuery.isFetching;
+  const pageCount = Math.max(data.pageCount, 1);
+  const hasFilters = Boolean(search || status !== "all");
+  const modalOpen = createOpen || Boolean(assignmentTarget || issuedCode || revokeTarget || reissueTarget);
 
   function openCreate() {
     setLabel("");
@@ -76,26 +101,31 @@ export default function DevicesWorkspace({ initialDevices, initialBorders, initi
     setCreateOpen(true);
   }
 
+  function clearFilters() {
+    setSearch("");
+    setStatus("all");
+    setPage(1);
+  }
+
   async function createDevice(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError(null);
     try {
-      const payload = await savingMutation.mutateAsync({ url: "/api/admin/devices", method: "POST", body: {
-          label,
-          serialNumber,
-          ...(manufacturer.trim() ? { manufacturer } : {}),
-          ...(model.trim() ? { model } : {}),
-      } });
-      const enrollment = payload as { activationCode?: string; device?: { label: string; serialNumber: string } };
-      if (!enrollment.activationCode || !enrollment.device) {
+      const result = await mutation.mutateAsync({
+        url: "/api/admin/devices",
+        method: "POST",
+        body: { label, serialNumber, ...(manufacturer.trim() ? { manufacturer } : {}), ...(model.trim() ? { model } : {}) },
+      }) as { activationCode?: string; device?: { label: string; serialNumber: string | null } };
+      if (!result.activationCode || !result.device) {
         setError("The device could not be enrolled.");
         return;
       }
       setCreateOpen(false);
+      setCopied(false);
       setIssuedCode({
-        value: enrollment.activationCode,
+        value: result.activationCode,
         title: "Device enrolled",
-        description: `${enrollment.device.label} (${enrollment.device.serialNumber}) is unassigned and awaiting approval.`,
+        description: `${result.device.label}${result.device.serialNumber ? ` · ${result.device.serialNumber}` : ""} is unassigned and awaiting approval.`,
       });
       notifyInfo("Device enrolled. Approval is still required.");
       setPage(1);
@@ -104,10 +134,10 @@ export default function DevicesWorkspace({ initialDevices, initialBorders, initi
     }
   }
 
-  async function updateStatus(device: Pick<DeviceRecord, "id" | "label" | "borderPost">, action: "approve" | "revoke") {
+  async function updateStatus(device: DeviceTarget, action: "approve" | "revoke") {
     setError(null);
     try {
-      await savingMutation.mutateAsync({ url: "/api/admin/devices", method: "PATCH", body: { id: device.id, action } });
+      await mutation.mutateAsync({ url: "/api/admin/devices", method: "PATCH", body: { id: device.id, action } });
       setRevokeTarget(null);
       notifySuccess(action === "approve" ? "Device approved." : "Device access revoked.");
     } catch (cause) {
@@ -115,14 +145,13 @@ export default function DevicesWorkspace({ initialDevices, initialBorders, initi
     }
   }
 
-  async function reissueActivationCode(device: RevokeTarget) {
+  async function reissueActivationCode(device: DeviceTarget) {
     setError(null);
     try {
-      const result = await savingMutation.mutateAsync({
-        url: "/api/admin/devices",
-        method: "PATCH",
-        body: { id: device.id, action: "reissue-code" },
-      }) as { activationCode?: string; device?: { label: string; serialNumber: string | null } };
+      const result = await mutation.mutateAsync({ url: "/api/admin/devices", method: "PATCH", body: { id: device.id, action: "reissue-code" } }) as {
+        activationCode?: string;
+        device?: { label: string; serialNumber: string | null };
+      };
       if (!result.activationCode || !result.device) {
         setError("A new activation code could not be issued.");
         return;
@@ -132,7 +161,7 @@ export default function DevicesWorkspace({ initialDevices, initialBorders, initi
       setIssuedCode({
         value: result.activationCode,
         title: "New activation code",
-        description: `${result.device.label}${result.device.serialNumber ? ` (${result.device.serialNumber})` : ""} is re-enrolled and must be approved again before activation.`,
+        description: `${result.device.label}${result.device.serialNumber ? ` · ${result.device.serialNumber}` : ""} must be approved again before activation.`,
       });
       notifyInfo("New code issued. Approve the device before the operator activates it.");
     } catch (cause) {
@@ -145,9 +174,13 @@ export default function DevicesWorkspace({ initialDevices, initialBorders, initi
     if (!assignmentTarget) return;
     setError(null);
     try {
-      const payload = await savingMutation.mutateAsync({ url: "/api/admin/devices", method: "PATCH", body: { id: assignmentTarget.device.id, action: "assign", borderPostId: assignmentTarget.borderPostId } }) as { requiresApproval?: boolean };
+      const result = await mutation.mutateAsync({
+        url: "/api/admin/devices",
+        method: "PATCH",
+        body: { id: assignmentTarget.device.id, action: "assign", borderPostId: assignmentTarget.borderPostId },
+      }) as { requiresApproval?: boolean };
       setAssignmentTarget(null);
-      if (payload.requiresApproval) notifyWarning("Device reassigned and is awaiting approval.");
+      if (result.requiresApproval) notifyWarning("Device reassigned and is awaiting approval.");
       else notifySuccess("Device border assignment updated.");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "The device could not be assigned. Check your connection and try again.");
@@ -159,125 +192,281 @@ export default function DevicesWorkspace({ initialDevices, initialBorders, initi
     try {
       await navigator.clipboard.writeText(issuedCode.value);
       setCopied(true);
+      notifySuccess("Activation code copied.");
     } catch {
       setError("Copy was unavailable. Select the activation code and copy it manually.");
     }
   }
 
   return (
-    <div className="space-y-6">
-      <header>
-        <p className="text-[10px] font-semibold uppercase tracking-[0.17em] text-foreground">Access management</p>
-        <h2 className="mt-1.5 text-2xl font-semibold tracking-tight text-slate-950">Devices & border posts</h2>
-        <p className="mt-1.5 max-w-2xl text-sm leading-6 text-slate-500">Enroll and approve operator devices, and manage the border locations they can be assigned to.</p>
-      </header>
-
-      <div aria-label="Device administration sections" className="flex w-full gap-1 rounded-xl border border-slate-200 bg-white p-1 sm:w-fit" role="tablist">
-        <button aria-controls="borders-panel" aria-selected={tab === "borders"} className={`inline-flex h-9 flex-1 items-center justify-center gap-2 rounded-lg px-3 text-xs font-semibold transition sm:flex-none ${tab === "borders" ? "bg-primary text-primary-foreground shadow-sm" : "text-slate-500 hover:bg-slate-50 hover:text-slate-800"}`} id="borders-tab" onClick={() => setTab("borders")} role="tab" type="button"><MapPinned aria-hidden="true" className="size-4" />Border posts</button>
-        <button aria-controls="devices-panel" aria-selected={tab === "devices"} className={`inline-flex h-9 flex-1 items-center justify-center gap-2 rounded-lg px-3 text-xs font-semibold transition sm:flex-none ${tab === "devices" ? "bg-primary text-primary-foreground shadow-sm" : "text-slate-500 hover:bg-slate-50 hover:text-slate-800"}`} id="devices-tab" onClick={() => setTab("devices")} role="tab" type="button"><Smartphone aria-hidden="true" className="size-4" />Devices</button>
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <p className="text-sm text-muted-foreground">Enroll, assign, approve, or revoke devices used to access operator workspaces.</p>
+        <Button className="w-full sm:w-auto" onClick={openCreate} type="button"><CirclePlus aria-hidden="true" data-icon="inline-start" />Enroll device</Button>
       </div>
 
-      {tab === "borders" ? <section aria-labelledby="borders-tab" id="borders-panel" role="tabpanel"><BorderPostsManager initialData={initialBorders} /></section> : (
-        <section aria-labelledby="devices-tab" id="devices-panel" role="tabpanel" className="space-y-5">
-          <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
-            <div><h3 className="text-sm font-semibold text-slate-900">Operator devices</h3><p className="mt-1 text-xs text-slate-500">Devices must be approved before operators can use their activation code.</p></div>
-            <button className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-xl bg-primary px-4 text-xs font-semibold text-primary-foreground shadow-sm transition hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring" onClick={openCreate} type="button"><CirclePlus aria-hidden="true" className="size-4" />Create device</button>
-          </div>
+      <StatCardGroup>
+        <StatCard detail="Waiting for approval" icon={ShieldCheck} label="Enrolled" value={data.summary.enrolled} />
+        <StatCard detail="Approved for operator access" icon={Check} label="Approved" value={data.summary.approved} />
+        <StatCard detail="Access disabled" icon={Ban} label="Revoked" value={data.summary.revoked} />
+      </StatCardGroup>
 
-          <div className="grid gap-3 sm:grid-cols-3">
-            <SummaryCard icon={ShieldCheck} label="Awaiting approval" value={data.summary.enrolled} tone="amber" />
-            <SummaryCard icon={Check} label="Approved devices" value={data.summary.approved} tone="green" />
-            <SummaryCard icon={ShieldX} label="Revoked devices" value={data.summary.revoked} tone="slate" />
-          </div>
+      {(error || deviceQuery.isError) && !modalOpen ? (
+        <div className="flex items-start justify-between gap-4 rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive" role="alert">
+          <p>{error ?? deviceQuery.error?.message ?? "Devices could not be loaded."}</p>
+          {error ? <Button aria-label="Dismiss error" onClick={() => setError(null)} size="icon-sm" type="button" variant="ghost"><X aria-hidden="true" /></Button> : null}
+        </div>
+      ) : null}
 
-          {(error || deviceQuery.isError) && !createOpen && !issuedCode && !revokeTarget && !reissueTarget ? <Notice message={error ?? deviceQuery.error?.message ?? "Devices could not be loaded."} onDismiss={() => setError(null)} tone="error" /> : null}
-
-          <section className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-[0_4px_18px_-14px_rgba(15,23,42,0.3)]" aria-labelledby="device-list-heading">
-            <div className="flex flex-col gap-3 border-b border-slate-100 p-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
-              <div><h4 className="text-sm font-semibold text-slate-900" id="device-list-heading">All devices</h4><p className="mt-1 text-[11px] text-slate-500">{data.total} {data.total === 1 ? "device" : "devices"} matching the selected filters</p></div>
-              <div className="flex flex-col gap-2 sm:flex-row">
-                <label className="relative block sm:w-[240px]"><span className="sr-only">Search devices and border posts</span><Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" /><input className="h-10 w-full rounded-xl border border-slate-200 bg-white pl-9 pr-3 text-xs text-slate-800 outline-none placeholder:text-slate-400 focus:border-ring/50 focus:ring-4 focus:ring-ring/10" onChange={(event) => { setSearch(event.target.value); setPage(1); }} placeholder="Search label or border" type="search" value={search} /></label>
-                <label><span className="sr-only">Filter devices by status</span><select className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs text-slate-700 outline-none focus:border-ring/50 focus:ring-4 focus:ring-ring/10 sm:w-[160px]" onChange={(event) => { setStatus(event.target.value as typeof status); setPage(1); }} value={status}><option value="all">All statuses</option><option value="enrolled">Awaiting approval</option><option value="approved">Approved</option><option value="revoked">Revoked</option></select></label>
-              </div>
+      <Frame aria-busy={isLoading} aria-label="Device records" className="gap-0" spacing="sm">
+        <FrameHeader className="gap-3">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-baseline gap-3">
+              <FrameTitle>Device records</FrameTitle>
+              <span className="text-sm text-muted-foreground">{data.total} {data.total === 1 ? "device" : "devices"}</span>
             </div>
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[960px] text-left">
-                <thead className="bg-slate-50/80"><tr className="text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-400"><th className="px-5 py-3.5">Device</th><th className="px-5 py-3.5">Serial number</th><th className="px-5 py-3.5">Assigned border</th><th className="px-5 py-3.5">Enrolled</th><th className="px-5 py-3.5">Status</th><th className="px-5 py-3.5 text-right">Actions</th></tr></thead>
-                <tbody className={loading ? "opacity-50 transition-opacity" : ""}>
-                  {data.items.map((device) => <tr className="border-t border-slate-100 text-xs text-slate-700" key={device.id}>
-                    <td className="px-5 py-4"><div className="flex items-center gap-3"><span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-sky-50 text-foreground"><Smartphone aria-hidden="true" className="size-4" /></span><span><span className="block font-semibold text-slate-800">{device.label}</span><span className="mt-0.5 block text-[10px] text-slate-400">{[device.manufacturer, device.model].filter(Boolean).join(" ") || `ID ${device.id.slice(0, 8)}`}</span></span></div></td>
-                    <td className="whitespace-nowrap px-5 py-4 font-mono text-[11px] text-slate-600">{device.serialNumber ?? <span className="font-sans italic text-slate-400">Not recorded</span>}</td>
-                    <td className="px-5 py-4">{device.borderPost ? <><span className="block font-medium text-slate-700">{device.borderPost.name}</span><span className="mt-0.5 block text-[10px] text-slate-400">{device.borderPost.code}{device.borderPost.active ? "" : " · inactive"}</span></> : <span className="text-[11px] text-amber-700">Not assigned</span>}</td>
-                    <td className="whitespace-nowrap px-5 py-4 text-slate-500">{formatDate(device.createdAt)}</td>
-                    <td className="px-5 py-4"><StatusBadge status={device.status} /></td>
-                    <td className="px-5 py-4"><div className="flex items-center justify-end gap-2">{device.status !== "REVOKED" ? <button className="h-8 whitespace-nowrap rounded-lg border border-slate-200 px-2.5 text-[11px] font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-50" disabled={saving || data.borderPosts.length === 0} onClick={() => setAssignmentTarget({ device, borderPostId: data.borderPosts.some((border) => border.id === device.borderPost?.id) ? device.borderPost?.id ?? "" : data.borderPosts[0]?.id ?? "" })} type="button">{device.borderPost ? "Change border" : "Assign border"}</button> : null}{device.status === "ENROLLED" ? <button className="h-8 rounded-lg border border-emerald-200 px-2.5 text-[11px] font-medium text-emerald-700 hover:bg-emerald-50 disabled:opacity-50" disabled={saving || !device.borderPost?.active} onClick={() => void updateStatus(device, "approve")} title={device.borderPost?.active ? "Approve device" : "Assign it to an active border before approval"} type="button">Approve</button> : null}{device.status !== "REVOKED" ? <button className="h-8 rounded-lg border border-amber-200 px-2.5 text-[11px] font-medium text-amber-700 hover:bg-amber-50 disabled:opacity-50" disabled={saving} onClick={() => setRevokeTarget(device)} type="button">Revoke</button> : <button className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 px-2.5 text-[11px] font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-50" disabled={saving} onClick={() => { setError(null); setReissueTarget(device); }} title="Issue a new activation code and require approval again" type="button"><KeyRound aria-hidden="true" className="size-3.5" />Regenerate code</button>}</div></td>
-                  </tr>)}
-                  {data.items.length === 0 ? <tr><td className="px-5 py-14 text-center" colSpan={6}><span className="mx-auto flex size-10 items-center justify-center rounded-xl bg-slate-100 text-slate-500"><Smartphone aria-hidden="true" className="size-5" /></span><p className="mt-3 text-sm font-semibold text-slate-800">No devices found</p><p className="mt-1 text-xs text-slate-500">Adjust your search or create a device record.</p></td></tr> : null}
-                </tbody>
-              </table>
-            </div>
-            <div className="flex flex-col gap-3 border-t border-slate-100 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between"><p className="text-[11px] text-slate-500">Page {data.page} of {data.pageCount}</p><div className="flex items-center gap-2"><button aria-label="Previous page" className="flex size-8 items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40" disabled={page <= 1 || loading} onClick={() => setPage((value) => Math.max(1, value - 1))} type="button"><ChevronLeft aria-hidden="true" className="size-4" /></button><button aria-label="Next page" className="flex size-8 items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40" disabled={page >= data.pageCount || loading} onClick={() => setPage((value) => Math.min(data.pageCount, value + 1))} type="button"><ChevronRight aria-hidden="true" className="size-4" /></button></div></div>
-          </section>
-        </section>
-      )}
-
-      {createOpen ? <Dialog title="Create device record" description="Enter inventory details first. You can assign the device to an active border post after it is created." onClose={() => { if (!saving) setCreateOpen(false); }}>
-        <form className="mt-5 space-y-4" onSubmit={(event) => void createDevice(event)}>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <label className="block"><span className="mb-1.5 block text-xs font-medium text-slate-700">Device name</span><input autoFocus className="h-10 w-full rounded-xl border border-slate-200 px-3 text-sm outline-none focus:border-ring/60 focus:ring-4 focus:ring-ring/10" maxLength={120} onChange={(event) => setLabel(event.target.value)} placeholder="For example, Customs desk tablet 1" required value={label} /></label>
-            <label className="block"><span className="mb-1.5 block text-xs font-medium text-slate-700">Serial number</span><input autoComplete="off" className="h-10 w-full rounded-xl border border-slate-200 px-3 text-sm uppercase outline-none focus:border-ring/60 focus:ring-4 focus:ring-ring/10" maxLength={100} onChange={(event) => setSerialNumber(event.target.value)} placeholder="Device manufacturer serial" required value={serialNumber} /></label>
-            <label className="block"><span className="mb-1.5 block text-xs font-medium text-slate-700">Manufacturer <span className="font-normal text-slate-400">(optional)</span></span><input autoComplete="off" className="h-10 w-full rounded-xl border border-slate-200 px-3 text-sm outline-none focus:border-ring/60 focus:ring-4 focus:ring-ring/10" maxLength={100} onChange={(event) => setManufacturer(event.target.value)} placeholder="Manufacturer" value={manufacturer} /></label>
-            <label className="block"><span className="mb-1.5 block text-xs font-medium text-slate-700">Model <span className="font-normal text-slate-400">(optional)</span></span><input autoComplete="off" className="h-10 w-full rounded-xl border border-slate-200 px-3 text-sm outline-none focus:border-ring/60 focus:ring-4 focus:ring-ring/10" maxLength={100} onChange={(event) => setModel(event.target.value)} placeholder="Model name or number" value={model} /></label>
+            {hasFilters ? <Button onClick={clearFilters} size="sm" type="button" variant="ghost">Clear filters</Button> : null}
           </div>
-          {error ? <p className="text-xs text-red-700" role="alert">{error}</p> : null}
-          <div className="flex justify-end gap-2 border-t border-slate-100 pt-4"><button className="h-9 rounded-xl px-3 text-xs font-medium text-slate-600 hover:bg-slate-100" disabled={saving} onClick={() => setCreateOpen(false)} type="button">Cancel</button><button className="h-9 rounded-xl bg-primary px-4 text-xs font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-60" disabled={saving} type="submit">{saving ? "Creating…" : "Create device"}</button></div>
-        </form>
-      </Dialog> : null}
+          <div className="grid min-w-0 gap-2 sm:grid-cols-[minmax(16rem,1fr)_13rem]">
+            <label className="min-w-0">
+              <span className="sr-only">Search device records by label, serial number, manufacturer, model, or border</span>
+              <InputGroup className="h-11 sm:h-10">
+                <InputGroupAddon><Search aria-hidden="true" /></InputGroupAddon>
+                <InputGroupInput className="h-full text-base" onChange={(event) => { setSearch(event.target.value); setPage(1); }} placeholder="Search devices or border posts" type="search" value={search} />
+              </InputGroup>
+            </label>
+            <label>
+              <span className="sr-only">Filter devices by status</span>
+              <NativeSelect className="w-full [&_select]:h-10 [&_select]:px-3 [&_select]:pr-9 [&_select]:text-base [&_svg]:right-3 [&_svg]:size-4" onChange={(event) => { setStatus(event.target.value as typeof status); setPage(1); }} value={status}>
+                <NativeSelectOption value="all">All statuses</NativeSelectOption>
+                <NativeSelectOption value="enrolled">Awaiting approval</NativeSelectOption>
+                <NativeSelectOption value="approved">Approved</NativeSelectOption>
+                <NativeSelectOption value="revoked">Revoked</NativeSelectOption>
+              </NativeSelect>
+            </label>
+          </div>
+        </FrameHeader>
 
-      {issuedCode ? <Dialog title={issuedCode.title} description={issuedCode.description} onClose={() => { setIssuedCode(null); setCopied(false); setError(null); }}>
-        <div className="mt-5 rounded-xl border border-amber-200 bg-amber-50 p-4"><p className="text-xs font-semibold text-amber-900">Copy this six-digit activation code now</p><p className="mt-1 text-[11px] leading-5 text-amber-800">This one-time code is shown only once. Share it securely with the operator after the device is approved. Never add it to a ticket or audit note.</p></div>
-        <label className="mt-4 block"><span className="mb-1.5 block text-xs font-medium text-slate-700">One-time activation code</span><input autoFocus className="h-12 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-center font-mono text-xl font-semibold tracking-[0.35em] text-slate-800 outline-none focus:border-ring/60 focus:ring-4 focus:ring-ring/10" maxLength={6} onFocus={(event) => event.currentTarget.select()} readOnly value={issuedCode.value} /></label>
-        {error ? <p className="mt-2 text-xs text-red-700" role="alert">{error}</p> : null}
-        <div className="mt-4 flex justify-end gap-2 border-t border-slate-100 pt-4"><button className="inline-flex h-9 items-center gap-2 rounded-xl bg-primary px-4 text-xs font-semibold text-primary-foreground hover:bg-primary/90" onClick={() => void copyActivationCode()} type="button"><Copy aria-hidden="true" className="size-3.5" />{copied ? "Copied" : "Copy code"}</button><button className="h-9 rounded-xl px-3 text-xs font-medium text-slate-600 hover:bg-slate-100" onClick={() => { setIssuedCode(null); setCopied(false); setError(null); }} type="button">Done</button></div>
-      </Dialog> : null}
+        <FramePanel className="min-w-0 p-0">
+          {data.items.length ? (
+            <Table className="min-w-[960px]">
+              <TableHeader className="bg-muted/60">
+                <TableRow className="border-border/70 hover:bg-transparent">
+                  <TableHead className="h-11 px-4">Device</TableHead>
+                  <TableHead className="h-11 px-4">Serial number</TableHead>
+                  <TableHead className="h-11 px-4">Assigned border</TableHead>
+                  <TableHead className="h-11 px-4">Last active</TableHead>
+                  <TableHead className="h-11 px-4">Status</TableHead>
+                  <TableHead className="h-11 px-4 text-right">Actions</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody aria-busy={isLoading} className={isLoading ? "opacity-60 transition-opacity" : undefined}>
+                {data.items.map((device) => (
+                  <TableRow className="min-h-16" key={device.id}>
+                    <TableCell className="px-4 py-3">
+                      <div className="flex min-w-0 items-center gap-3">
+                        <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary"><Smartphone aria-hidden="true" className="size-4" /></span>
+                        <span className="min-w-0">
+                          <span className="block truncate font-medium">{device.label}</span>
+                          <span className="mt-0.5 block truncate text-sm text-muted-foreground">{[device.manufacturer, device.model].filter(Boolean).join(" ") || "Device details not recorded"}</span>
+                        </span>
+                      </div>
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap px-4 py-3 font-mono text-sm text-muted-foreground">{device.serialNumber ?? <span className="font-sans italic">Not recorded</span>}</TableCell>
+                    <TableCell className="px-4 py-3">
+                      {device.borderPost ? (
+                        <div className="flex flex-col items-start gap-1">
+                          <span className="font-medium">{device.borderPost.name}</span>
+                          {!device.borderPost.active ? <Badge size="lg" variant="warning-light">Inactive</Badge> : <span className="text-sm text-muted-foreground">{device.borderPost.code}</span>}
+                        </div>
+                      ) : <span className="text-sm text-muted-foreground">Not assigned</span>}
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap px-4 py-3 text-sm text-muted-foreground">{device.lastSeenAt ? formatDate(device.lastSeenAt) : "Never"}</TableCell>
+                    <TableCell className="px-4 py-3"><StatusBadge status={device.status} /></TableCell>
+                    <TableCell className="px-4 py-3">
+                      <div className="flex justify-end gap-1">
+                        {device.status !== "REVOKED" ? (
+                          <RowActionButton
+                            disabled={isSaving || data.borderPosts.length === 0}
+                            icon={MapPinned}
+                            label={device.borderPost ? "Change border assignment" : "Assign border post"}
+                            onClick={() => setAssignmentTarget({
+                              device,
+                              borderPostId: data.borderPosts.some((border) => border.id === device.borderPost?.id)
+                                ? device.borderPost?.id ?? ""
+                                : data.borderPosts[0]?.id ?? "",
+                            })}
+                            tone="neutral"
+                          />
+                        ) : null}
+                        {device.status === "ENROLLED" ? (
+                          <RowActionButton disabled={isSaving || !device.borderPost?.active} icon={Check} label={device.borderPost?.active ? "Approve device" : "Assign an active border post before approval"} onClick={() => void updateStatus(device, "approve")} tone="approve" />
+                        ) : null}
+                        {device.status !== "REVOKED" ? (
+                          <RowActionButton icon={ShieldX} label="Revoke device access" onClick={() => { setError(null); setRevokeTarget(device); }} tone="revoke" />
+                        ) : (
+                          <RowActionButton icon={KeyRound} label="Generate a new activation code" onClick={() => { setError(null); setReissueTarget(device); }} tone="neutral" />
+                        )}
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          ) : (
+            <div className="flex min-h-56 flex-col items-center justify-center px-5 py-10 text-center">
+              <span className="flex size-11 items-center justify-center rounded-xl bg-muted text-muted-foreground"><Smartphone aria-hidden="true" className="size-5" /></span>
+              <p className="mt-3 font-medium">{hasFilters ? "No matching devices" : "No devices enrolled"}</p>
+              <p className="mt-1 max-w-sm text-sm text-muted-foreground">{hasFilters ? "Try a different search or clear the filters." : "Enroll a device to begin managing operator access."}</p>
+              {hasFilters ? <Button className="mt-4" onClick={clearFilters} size="sm" type="button" variant="outline">Clear filters</Button> : <Button className="mt-4" onClick={openCreate} size="sm" type="button">Enroll device</Button>}
+            </div>
+          )}
+        </FramePanel>
 
-      {assignmentTarget ? <Dialog title="Assign device to border post" description={`Choose the active border location for ${assignmentTarget.device.label}. The device must have an assignment before it can be approved.`} onClose={() => { if (!saving) setAssignmentTarget(null); }}>
-        <form className="mt-5 space-y-4" onSubmit={(event) => void assignDevice(event)}>
-          <label className="block"><span className="mb-1.5 block text-xs font-medium text-slate-700">Active border post</span><select className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm outline-none focus:border-ring/60 focus:ring-4 focus:ring-ring/10" onChange={(event) => setAssignmentTarget({ ...assignmentTarget, borderPostId: event.target.value })} required value={assignmentTarget.borderPostId}><option disabled value="">Choose a border post</option>{data.borderPosts.map((border) => <option key={border.id} value={border.id}>{border.name} ({border.code})</option>)}</select></label>
-          {error ? <p className="text-xs text-red-700" role="alert">{error}</p> : null}
-          <div className="flex justify-end gap-2 border-t border-slate-100 pt-4"><button className="h-9 rounded-xl px-3 text-xs font-medium text-slate-600 hover:bg-slate-100" disabled={saving} onClick={() => setAssignmentTarget(null)} type="button">Cancel</button><button className="h-9 rounded-xl bg-primary px-4 text-xs font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-60" disabled={saving || !assignmentTarget.borderPostId} type="submit">{saving ? "Saving…" : "Save assignment"}</button></div>
-        </form>
-      </Dialog> : null}
+        {data.items.length ? (
+          <FrameFooter className="flex-row items-center justify-between gap-3">
+            <p aria-live="polite" className="text-sm text-muted-foreground">Showing {(page - 1) * data.pageSize + 1}–{Math.min(page * data.pageSize, data.total)} of {data.total}</p>
+            <nav aria-label="Device pages" className="flex items-center gap-1">
+              <Button aria-label="Previous page" disabled={page <= 1 || isLoading} onClick={() => setPage((value) => Math.max(1, value - 1))} size="icon-sm" type="button" variant="outline"><ChevronLeft aria-hidden="true" /></Button>
+              <span className="min-w-20 px-2 text-center text-sm text-muted-foreground">{page} / {pageCount}</span>
+              <Button aria-label="Next page" disabled={page >= pageCount || isLoading} onClick={() => setPage((value) => Math.min(pageCount, value + 1))} size="icon-sm" type="button" variant="outline"><ChevronRight aria-hidden="true" /></Button>
+            </nav>
+          </FrameFooter>
+        ) : null}
+      </Frame>
 
-      {revokeTarget ? <Dialog title="Revoke device access?" description={`${revokeTarget.label} will no longer be able to access the operator workspace${revokeTarget.borderPost ? ` at ${revokeTarget.borderPost.name}` : ""}.`} onClose={() => { if (!saving) setRevokeTarget(null); }}>
-        {error ? <p className="mt-4 text-xs text-red-700" role="alert">{error}</p> : null}
-        <div className="mt-5 flex justify-end gap-2 border-t border-slate-100 pt-4"><button className="h-9 rounded-xl px-3 text-xs font-medium text-slate-600 hover:bg-slate-100" disabled={saving} onClick={() => setRevokeTarget(null)} type="button">Cancel</button><button className="h-9 rounded-xl bg-amber-600 px-4 text-xs font-semibold text-white hover:bg-amber-700 disabled:opacity-60" disabled={saving} onClick={() => void updateStatus(revokeTarget, "revoke")} type="button">{saving ? "Revoking…" : "Revoke device"}</button></div>
-      </Dialog> : null}
+      {createOpen ? (
+        <Dialog title="Enroll device" description="Add the inventory record. The device must be assigned and approved before it can be used." onClose={() => { if (!isSaving) setCreateOpen(false); }}>
+          <form className="space-y-4 p-5 sm:p-6" onSubmit={(event) => void createDevice(event)}>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <label className="block space-y-1.5"><span className="font-medium">Device name</span><Input autoFocus className="h-11 text-base" maxLength={120} minLength={2} onChange={(event) => setLabel(event.target.value)} placeholder="e.g. Border desk tablet" required value={label} /></label>
+              <label className="block space-y-1.5"><span className="font-medium">Serial number</span><Input autoComplete="off" className="h-11 text-base uppercase" maxLength={100} minLength={2} onChange={(event) => setSerialNumber(event.target.value)} placeholder="Enter the manufacturer serial" required value={serialNumber} /></label>
+              <label className="block space-y-1.5"><span className="font-medium">Manufacturer <span className="font-normal text-muted-foreground">(optional)</span></span><Input autoComplete="off" className="h-11 text-base" maxLength={100} onChange={(event) => setManufacturer(event.target.value)} placeholder="e.g. Samsung" value={manufacturer} /></label>
+              <label className="block space-y-1.5"><span className="font-medium">Model <span className="font-normal text-muted-foreground">(optional)</span></span><Input autoComplete="off" className="h-11 text-base" maxLength={100} onChange={(event) => setModel(event.target.value)} placeholder="Model name or number" value={model} /></label>
+            </div>
+            {error ? <p className="text-sm text-destructive" role="alert">{error}</p> : null}
+            <DialogFooter className="-mx-5 -mb-5 flex-row justify-end sm:-mx-6 sm:-mb-6">
+              <Button disabled={isSaving} onClick={() => setCreateOpen(false)} size="sm" type="button" variant="outline">Cancel</Button>
+              <Button disabled={isSaving} size="sm" type="submit">{isSaving ? "Enrolling…" : "Enroll device"}</Button>
+            </DialogFooter>
+          </form>
+        </Dialog>
+      ) : null}
 
-      {reissueTarget ? <Dialog title="Regenerate device code?" description={`${reissueTarget.label} will be re-enrolled with a new one-time code. Any existing device credential will stop working, and this device must be approved again before activation.`} onClose={() => { if (!saving) setReissueTarget(null); }}>
-        {error ? <p className="mt-4 text-xs text-red-700" role="alert">{error}</p> : null}
-        <div className="mt-5 flex justify-end gap-2 border-t border-slate-100 pt-4"><button className="h-9 rounded-xl px-3 text-xs font-medium text-slate-600 hover:bg-slate-100" disabled={saving} onClick={() => setReissueTarget(null)} type="button">Cancel</button><button className="inline-flex h-9 items-center gap-2 rounded-xl bg-primary px-4 text-xs font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-60" disabled={saving} onClick={() => void reissueActivationCode(reissueTarget)} type="button"><KeyRound aria-hidden="true" className="size-3.5" />{saving ? "Generating…" : "Generate new code"}</button></div>
-      </Dialog> : null}
+      {issuedCode ? (
+        <Dialog title={issuedCode.title} description={issuedCode.description} onClose={() => { setIssuedCode(null); setCopied(false); setError(null); }}>
+          <div className="space-y-4 p-5 sm:p-6">
+            <div className="rounded-lg border border-warning/25 bg-warning/5 p-3.5">
+              <p className="font-medium text-warning-foreground">Copy this one-time code now</p>
+              <p className="mt-1 text-sm text-warning-foreground/80">It is shown once. Share it securely after approval; don’t add it to tickets or audit notes.</p>
+            </div>
+            <div>
+              <label className="mb-1.5 block font-medium" htmlFor="device-activation-code">Activation code</label>
+              <InputGroup className="h-12">
+                <InputGroupInput autoFocus className="text-center font-mono text-xl font-semibold tracking-[0.3em]" id="device-activation-code" maxLength={6} onFocus={(event) => event.currentTarget.select()} readOnly value={issuedCode.value} />
+                <InputGroupAddon align="inline-end">
+                  <InputGroupButton aria-label={copied ? "Activation code copied" : "Copy activation code"} onClick={() => void copyActivationCode()} title={copied ? "Copied" : "Copy code"}>
+                    {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
+                  </InputGroupButton>
+                </InputGroupAddon>
+              </InputGroup>
+            </div>
+            {error ? <p className="text-sm text-destructive" role="alert">{error}</p> : null}
+            <DialogFooter className="-mx-5 -mb-5 flex-row justify-end sm:-mx-6 sm:-mb-6">
+              <Button onClick={() => { setIssuedCode(null); setCopied(false); setError(null); }} size="sm" type="button">Done</Button>
+            </DialogFooter>
+          </div>
+        </Dialog>
+      ) : null}
+
+      {assignmentTarget ? (
+        <Dialog title="Assign device to a border" description={`Choose an active location for ${assignmentTarget.device.label}. Changing an approved device’s border requires approval again.`} onClose={() => { if (!isSaving) setAssignmentTarget(null); }}>
+          <form className="space-y-4 p-5 sm:p-6" onSubmit={(event) => void assignDevice(event)}>
+            <label className="block space-y-1.5">
+              <span className="font-medium">Active border post</span>
+              <NativeSelect className="w-full [&_select]:h-11 [&_select]:px-3 [&_select]:pr-9 [&_select]:text-base [&_svg]:right-3 [&_svg]:size-4" onChange={(event) => setAssignmentTarget({ ...assignmentTarget, borderPostId: event.target.value })} required value={assignmentTarget.borderPostId}>
+                <NativeSelectOption disabled value="">Choose a border post</NativeSelectOption>
+                {data.borderPosts.map((border) => <NativeSelectOption key={border.id} value={border.id}>{border.name} · {border.code}</NativeSelectOption>)}
+              </NativeSelect>
+            </label>
+            {error ? <p className="text-sm text-destructive" role="alert">{error}</p> : null}
+            <DialogFooter className="-mx-5 -mb-5 flex-row justify-end sm:-mx-6 sm:-mb-6">
+              <Button disabled={isSaving} onClick={() => setAssignmentTarget(null)} size="sm" type="button" variant="outline">Cancel</Button>
+              <Button disabled={isSaving || !assignmentTarget.borderPostId} size="sm" type="submit">{isSaving ? "Saving…" : "Save assignment"}</Button>
+            </DialogFooter>
+          </form>
+        </Dialog>
+      ) : null}
+
+      {revokeTarget ? (
+        <Dialog title="Revoke device access?" description={`${revokeTarget.label} will no longer be able to access the operator workspace${revokeTarget.borderPost ? ` at ${revokeTarget.borderPost.name}` : ""}. The device will need a new activation code to be used again.`} onClose={() => { if (!isSaving) setRevokeTarget(null); }}>
+          {error ? <p className="px-5 pt-4 text-sm text-destructive sm:px-6" role="alert">{error}</p> : null}
+          <DialogFooter className="m-0 flex-row justify-end pb-6">
+            <div className="ml-auto flex w-fit flex-none gap-2">
+              <Button disabled={isSaving} onClick={() => setRevokeTarget(null)} size="sm" type="button" variant="outline">Cancel</Button>
+              <Button className="border-destructive bg-destructive text-destructive-foreground hover:bg-destructive/90" disabled={isSaving} onClick={() => void updateStatus(revokeTarget, "revoke")} size="sm" type="button">{isSaving ? "Revoking…" : "Revoke device"}</Button>
+            </div>
+          </DialogFooter>
+        </Dialog>
+      ) : null}
+
+      {reissueTarget ? (
+        <Dialog title="Generate a new activation code?" description={`${reissueTarget.label} will be re-enrolled with a new code. The existing credential will stop working, and approval will be required again.`} onClose={() => { if (!isSaving) setReissueTarget(null); }}>
+          {error ? <p className="px-5 pt-4 text-sm text-destructive sm:px-6" role="alert">{error}</p> : null}
+          <DialogFooter className="m-0 flex-row justify-end pb-6">
+            <div className="ml-auto flex w-fit flex-none gap-2">
+              <Button disabled={isSaving} onClick={() => setReissueTarget(null)} size="sm" type="button" variant="outline">Cancel</Button>
+              <Button disabled={isSaving} onClick={() => void reissueActivationCode(reissueTarget)} size="sm" type="button"><KeyRound aria-hidden="true" data-icon="inline-start" />{isSaving ? "Generating…" : "Generate code"}</Button>
+            </div>
+          </DialogFooter>
+        </Dialog>
+      ) : null}
     </div>
   );
 }
 
-function SummaryCard({ icon: Icon, label, value, tone }: { icon: LucideIcon; label: string; value: number; tone: "amber" | "green" | "slate" }) {
-  const styles = { amber: "bg-amber-50 text-amber-700", green: "bg-emerald-50 text-emerald-700", slate: "bg-slate-100 text-slate-600" };
-  return <article className="flex items-center gap-3 rounded-2xl border border-slate-200/80 bg-white px-4 py-3.5 shadow-[0_4px_18px_-14px_rgba(15,23,42,0.3)]"><span className={`flex size-9 shrink-0 items-center justify-center rounded-xl ${styles[tone]}`}><Icon aria-hidden="true" className="size-4" /></span><div><p className="text-[11px] text-slate-500">{label}</p><p className="mt-0.5 text-lg font-semibold leading-5 text-slate-900">{value}</p></div></article>;
-}
-
 function StatusBadge({ status }: { status: DeviceStatusValue }) {
-  const label = status === "ENROLLED" ? "Awaiting approval" : status === "APPROVED" ? "Approved" : "Revoked";
-  const style = status === "ENROLLED" ? "bg-amber-50 text-amber-700" : status === "APPROVED" ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500";
-  return <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[10px] font-semibold ${style}`}><span className={`size-1.5 rounded-full ${status === "ENROLLED" ? "bg-amber-500" : status === "APPROVED" ? "bg-emerald-500" : "bg-slate-400"}`} />{label}</span>;
+  if (status === "ENROLLED") return <Badge radius="full" size="lg" variant="warning-light">Awaiting approval</Badge>;
+  if (status === "APPROVED") return <Badge radius="full" size="lg" variant="success-light">Approved</Badge>;
+  return <Badge radius="full" size="lg" variant="outline">Revoked</Badge>;
 }
 
-function Notice({ message, onDismiss, tone }: { message: string; onDismiss: () => void; tone: "error" | "success" }) {
-  const good = tone === "success";
-  return <div className={`flex items-center justify-between gap-4 rounded-xl border px-4 py-3 text-xs ${good ? "border-emerald-200 bg-emerald-50 text-emerald-800" : "border-red-200 bg-red-50 text-red-800"}`} role={good ? "status" : "alert"}><span className="inline-flex items-center gap-2">{good ? <Check aria-hidden="true" className="size-4" /> : null}{message}</span><button aria-label="Dismiss message" className="rounded p-0.5 hover:bg-black/5" onClick={onDismiss} type="button"><X aria-hidden="true" className="size-4" /></button></div>;
+function RowActionButton({ icon: Icon, label, onClick, tone, disabled = false }: {
+  icon: LucideIcon;
+  label: string;
+  onClick: () => void;
+  tone: "neutral" | "approve" | "revoke";
+  disabled?: boolean;
+}) {
+  const toneClass = {
+    neutral: "border-border bg-background text-foreground hover:bg-muted",
+    approve: "border-success/35 bg-success/10 text-success-foreground hover:bg-success/20",
+    revoke: "border-destructive/35 bg-destructive/5 text-destructive hover:bg-destructive/10",
+  }[tone];
+  return (
+    <Tooltip.Root>
+      <Tooltip.Trigger render={<Button aria-label={label} className={toneClass} disabled={disabled} onClick={onClick} size="icon-sm" type="button" variant="outline" />}>
+        <Icon aria-hidden="true" />
+      </Tooltip.Trigger>
+      <Tooltip.Portal>
+        <Tooltip.Positioner side="top" sideOffset={6}>
+          <Tooltip.Popup className="z-50 rounded-md bg-foreground px-2 py-1 text-xs text-background shadow-md">{label}</Tooltip.Popup>
+        </Tooltip.Positioner>
+      </Tooltip.Portal>
+    </Tooltip.Root>
+  );
 }
 
 function Dialog({ title, description, children, onClose }: { title: string; description: string; children: ReactNode; onClose: () => void }) {
-  return <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/45 p-4 backdrop-blur-[2px]" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><section aria-labelledby="device-dialog-title" aria-modal="true" className="my-auto w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl sm:p-6" role="dialog"><div className="flex items-start justify-between gap-4"><div><p className="text-[10px] font-semibold uppercase tracking-[0.15em] text-foreground">Device management</p><h3 className="mt-1 text-lg font-semibold text-slate-900" id="device-dialog-title">{title}</h3><p className="mt-1 text-xs leading-5 text-slate-500">{description}</p></div><button aria-label="Close dialog" className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700" onClick={onClose} type="button"><X aria-hidden="true" className="size-4" /></button></div>{children}</section></div>;
+  return (
+    <DialogRoot onOpenChange={(open) => { if (!open) onClose(); }} open>
+      <DialogContent className="gap-0 overflow-hidden p-0 sm:max-w-xl" showCloseButton>
+        <DialogHeader className="border-b border-border px-5 py-4 pr-12 sm:px-6">
+          <DialogTitle>{title}</DialogTitle>
+          <DialogDescription>{description}</DialogDescription>
+        </DialogHeader>
+        {children}
+      </DialogContent>
+    </DialogRoot>
+  );
 }

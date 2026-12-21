@@ -20,16 +20,23 @@ try:
         import cv2
         import numpy as np
         from fast_alpr import ALPR
+        from fast_alpr.default_detector import DefaultDetector
+        from fast_alpr.default_ocr import DefaultOCR
 
-        alpr = ALPR(
-            detector_model=os.environ.get(
+        detector = DefaultDetector(
+            model_name=os.environ.get(
                 "FASTALPR_DETECTOR_MODEL", "yolo-v9-t-384-license-plate-end2end"
             ),
-            detector_providers=["CPUExecutionProvider"],
-            ocr_model=os.environ.get("FASTALPR_OCR_MODEL", "cct-xs-v2-global-model"),
-            ocr_device="cpu",
-            ocr_providers=["CPUExecutionProvider"],
+            providers=["CPUExecutionProvider"],
         )
+        alpr = None
+        if os.environ.get("OCR_PROVIDER") == "fastalpr":
+            ocr = DefaultOCR(
+                hub_ocr_model=os.environ.get("FASTALPR_OCR_MODEL", "cct-xs-v2-global-model"),
+                device="cpu",
+                providers=["CPUExecutionProvider"],
+            )
+            alpr = ALPR(detector=detector, ocr=ocr)
 except Exception:
     write_message(
         {
@@ -46,8 +53,9 @@ for raw_line in sys.stdin:
     try:
         request = json.loads(raw_line)
         request_id = request.get("id")
+        task = request.get("task", "recognize")
         encoded = request.get("imageBase64")
-        if not isinstance(request_id, str) or not isinstance(encoded, str):
+        if not isinstance(request_id, str) or not isinstance(encoded, str) or task not in ("recognize", "recognize_crop", "detect"):
             raise ValueError("Invalid worker request.")
 
         image_bytes = base64.b64decode(encoded, validate=True)
@@ -59,10 +67,51 @@ for raw_line in sys.stdin:
         if image is None:
             raise ValueError("Image decode failed.")
 
+        height, width = image.shape[:2]
+        if task == "detect":
+            with redirect_stdout(sys.stderr):
+                detections = detector.predict(image)
+            regions: list[dict[str, object]] = []
+            for detection in detections[:8]:
+                box = detection.bounding_box
+                regions.append(
+                    {
+                        "confidence": detection.confidence,
+                        "boundingBox": {
+                            "x": box.x1 / width,
+                            "y": box.y1 / height,
+                            "width": (box.x2 - box.x1) / width,
+                            "height": (box.y2 - box.y1) / height,
+                        },
+                    }
+                )
+            write_message({"type": "result", "id": request_id, "task": task, "regions": regions})
+            continue
+
         with redirect_stdout(sys.stderr):
+            if alpr is None:
+                ocr = DefaultOCR(
+                    hub_ocr_model=os.environ.get("FASTALPR_OCR_MODEL", "cct-xs-v2-global-model"),
+                    device="cpu",
+                    providers=["CPUExecutionProvider"],
+                )
+                alpr = ALPR(detector=detector, ocr=ocr)
+            if task == "recognize_crop":
+                crop_result = alpr.ocr.predict(image)
+                if crop_result is not None and isinstance(crop_result.text, str):
+                    confidence_value = crop_result.confidence
+                    confidence = mean(confidence_value) if isinstance(confidence_value, list) and confidence_value else confidence_value
+                    candidates = [{
+                        "plate": crop_result.text,
+                        "confidence": confidence,
+                        "boundingBox": {"x": 0, "y": 0, "width": 1, "height": 1},
+                    }]
+                else:
+                    candidates = []
+                write_message({"type": "result", "id": request_id, "task": task, "candidates": candidates})
+                continue
             results = alpr.predict(image)
 
-        height, width = image.shape[:2]
         candidates: list[dict[str, object]] = []
         for result in results[:8]:
             ocr = result.ocr
@@ -85,7 +134,7 @@ for raw_line in sys.stdin:
                 }
             )
 
-        write_message({"type": "result", "id": request_id, "candidates": candidates})
+        write_message({"type": "result", "id": request_id, "task": task, "candidates": candidates})
     except Exception:
         write_message(
             {

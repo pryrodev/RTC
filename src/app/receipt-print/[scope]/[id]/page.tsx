@@ -72,14 +72,12 @@ export default async function ReceiptPrintPage({ params }: { params: Promise<{ s
       receiptNumber: payment.receipt.receiptNumber,
       issuedAt: (payment.paidAt ?? payment.receipt.issuedAt).toISOString(),
       paymentReference: payment.internalReference,
-      operationReference: operation.reference,
       vehiclePlate: operation.vehicle.normalizedPlate,
       borderPost: operation.borderPost.name,
       taxTypes: [...new Set(payment.assessment.lines.map((line) => line.taxTypeCode))].join(", "),
       amount: payment.confirmedAmount!.toString(),
       currency: payment.confirmedCurrency!,
       method: payment.channel ?? "Not reported",
-      confirmationCode: payment.confirmationCode ?? "Not reported",
     }, payment.receipt.id);
   } else {
     const access = await requireBorderOperator();
@@ -127,14 +125,12 @@ export default async function ReceiptPrintPage({ params }: { params: Promise<{ s
       receiptNumber: receiptRecord.receiptNumber,
       issuedAt: (payment.paidAt ?? receiptRecord.issuedAt).toISOString(),
       paymentReference: payment.internalReference,
-      operationReference: operation.reference,
       vehiclePlate: operation.vehicle.normalizedPlate,
       borderPost: operation.borderPost.name,
       taxTypes: [...new Set(payment.assessment.lines.map((line) => line.taxTypeCode))].join(", "),
       amount: payment.confirmedAmount!.toString(),
       currency: payment.confirmedCurrency!,
       method: payment.channel ?? "Not reported",
-      confirmationCode: payment.confirmationCode ?? "Not reported",
     }, receiptRecord.id);
   }
 

@@ -1,20 +1,18 @@
 "use client";
 
+import { Tooltip } from "@base-ui/react/tooltip";
 import { useMemo, useState, type FormEvent } from "react";
-import { useTable } from "@tanstack/react-table";
-import type { ColumnDef, PaginationState, Updater } from "@tanstack/react-table";
-import { CarFront, Eye, Globe2, Layers3, Pencil, Search, X } from "lucide-react";
-import { Dialog, Field, FormActions, inputClass } from "@/app/admin/categories/catalog-ui";
-import { Frame, FrameHeader, FramePanel, FrameTitle } from "@/components/reui/frame";
+import { CarFront, ChevronLeft, ChevronRight, Eye, Globe2, Layers3, Pencil, Search } from "lucide-react";
+import { Frame, FrameFooter, FrameHeader, FramePanel, FrameTitle } from "@/components/reui/frame";
 import { StatCard, StatCardGroup } from "@/components/reui/stat-card";
 import { Badge } from "@/components/reui/badge";
-import { DataGrid, dataGridFeatures, type DataGridFeatures } from "@/components/reui/data-grid/data-grid";
-import { DataGridPagination } from "@/components/reui/data-grid/data-grid-pagination";
-import { DataGridScrollArea } from "@/components/reui/data-grid/data-grid-scroll-area";
-import { DataGridTable } from "@/components/reui/data-grid/data-grid-table";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { Dialog as DialogRoot, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { Textarea } from "@/components/ui/textarea";
 import { updateVehicleClassificationSchema } from "@/modules/vehicles/schema";
 import { notifySuccess } from "@/lib/notifications";
 import { useAdminResourceMutation } from "@/features/admin/shared/hooks/use-admin-resource-mutation";
@@ -38,9 +36,6 @@ function formatDate(value: string) {
   return new Intl.DateTimeFormat("en", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(value));
 }
 
-function resolveUpdater<T>(updater: Updater<T>, previous: T): T {
-  return typeof updater === "function" ? (updater as (value: T) => T)(previous) : updater;
-}
 
 export default function VehicleRegistryManager({ initialData, initialSearch = "" }: { initialData: VehicleRegistryData; initialSearch?: string }) {
   const [search, setSearch] = useState(initialSearch);
@@ -69,83 +64,6 @@ export default function VehicleRegistryManager({ initialData, initialSearch = ""
   const classificationMutation = useAdminResourceMutation(["vehicles", "vehicle-categories", "tax-rules", "operations"]);
   const classificationSaving = classificationMutation.isPending;
   const activeCategories = data.categories.filter((category) => category.active && category.group.active);
-  const pagination = useMemo<PaginationState>(() => ({ pageIndex: data.page - 1, pageSize: data.pageSize }), [data.page, data.pageSize]);
-  const columns = useMemo<ColumnDef<DataGridFeatures, VehicleRecord>[]>(() => [
-    {
-      accessorKey: "normalizedPlate",
-      header: "Registration plate",
-      size: 150,
-      minSize: 130,
-      cell: ({ row }) => <span className="font-mono font-semibold text-foreground">{row.original.normalizedPlate}</span>,
-      meta: { headerTitle: "Registration plate" },
-    },
-    {
-      accessorKey: "issuingCountry",
-      header: "Issuing country",
-      size: 130,
-      minSize: 110,
-      cell: ({ row }) => <span className="font-mono text-muted-foreground">{row.original.issuingCountry}</span>,
-      meta: { headerTitle: "Issuing country" },
-    },
-    {
-      accessorFn: (vehicle) => vehicle.category.name,
-      id: "category",
-      header: "Vehicle category",
-      size: 170,
-      minSize: 150,
-      cell: ({ row }) => <div className="flex min-w-0 flex-col gap-0.5"><span className="truncate font-medium">{row.original.category.name}</span><span className="truncate text-xs text-muted-foreground">{row.original.category.code}</span></div>,
-      meta: { headerTitle: "Vehicle category" },
-    },
-    {
-      accessorFn: (vehicle) => vehicle.category.group.name,
-      id: "group",
-      header: "Vehicle group",
-      size: 170,
-      minSize: 150,
-      cell: ({ row }) => <div className="flex min-w-0 flex-col gap-0.5"><span className="truncate">{row.original.category.group.name}</span><span className="truncate text-xs text-muted-foreground">{row.original.category.group.code}</span></div>,
-      meta: { headerTitle: "Vehicle group" },
-    },
-    {
-      accessorKey: "createdAt",
-      header: "Record created",
-      size: 145,
-      minSize: 130,
-      cell: ({ row }) => <time className="whitespace-nowrap text-muted-foreground" dateTime={row.original.createdAt}>{formatDate(row.original.createdAt)}</time>,
-      meta: { headerTitle: "Record created" },
-    },
-    {
-      accessorFn: (vehicle) => vehicle.category.active && vehicle.category.group.active,
-      id: "classification",
-      header: "Classification",
-      size: 125,
-      minSize: 110,
-      cell: ({ row }) => <Badge variant={row.original.category.active && row.original.category.group.active ? "success-light" : "warning-light"}>{row.original.category.active && row.original.category.group.active ? "Active" : "Inactive"}</Badge>,
-      meta: { headerTitle: "Classification" },
-    },
-    {
-      id: "details",
-      header: "Details",
-      size: 95,
-      minSize: 90,
-      enableSorting: false,
-      cell: ({ row }) => <Button aria-label={`View ${row.original.normalizedPlate} details`} onClick={() => setSelected(row.original)} size="sm" type="button" variant="outline"><Eye aria-hidden="true" />View</Button>,
-      meta: { headerTitle: "Details", headerClassName: "text-end [&>div]:justify-end", cellClassName: "text-end" },
-    },
-  ], []);
-  const table = useTable({
-    features: dataGridFeatures,
-    data: data.items,
-    columns,
-    getRowId: (vehicle) => vehicle.id,
-    manualPagination: true,
-    rowCount: data.total,
-    state: { pagination },
-    onPaginationChange: (updater) => {
-      const next = resolveUpdater(updater, pagination);
-      if (next.pageSize !== data.pageSize) return;
-      setPage(next.pageIndex + 1);
-    },
-  });
 
   function openClassificationEditor() {
     if (!selected) return;
@@ -179,10 +97,7 @@ export default function VehicleRegistryManager({ initialData, initialSearch = ""
   }
 
   return <div className="min-w-0 space-y-4">
-    <header className="space-y-1">
-      <h2 className="text-xl font-semibold tracking-tight text-foreground">Vehicle registry</h2>
-      <p className="max-w-3xl text-sm leading-6 text-muted-foreground">Search vehicle records by plate, registration country and classification. Operator vehicle registration is managed during an operation.</p>
-    </header>
+    <p className="text-sm text-muted-foreground">Search registered vehicles by plate, issuing country, and classification.</p>
 
     <StatCardGroup>
       <StatCard icon={CarFront} label="Matching vehicle records" value={data.summary.totalVehicles.toLocaleString()} detail="Current filters" />
@@ -192,55 +107,110 @@ export default function VehicleRegistryManager({ initialData, initialSearch = ""
 
     {vehicleQuery.isError ? <div className="flex items-center justify-between gap-3 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm" role="alert"><span>{vehicleQuery.error?.message ?? "Vehicles could not be loaded."}</span><Button onClick={() => void vehicleQuery.refetch()} size="sm" variant="outline">Retry</Button></div> : null}
 
-    <Frame spacing="sm">
-      <FrameHeader className="flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+    <Frame aria-busy={loading} aria-label="Vehicle records" className="gap-0" spacing="sm">
+      <FrameHeader className="gap-3">
         <div className="flex min-w-0 flex-col gap-0.5">
-          <FrameTitle aria-level={2} role="heading">Registered vehicles</FrameTitle>
-          <p className="text-xs text-muted-foreground">{data.total.toLocaleString()} {data.total === 1 ? "record" : "records"} match these filters</p>
+          <FrameTitle>Vehicle records</FrameTitle>
+          <p className="text-sm text-muted-foreground">{data.total.toLocaleString()} {data.total === 1 ? "vehicle" : "vehicles"}</p>
         </div>
-        <div className="grid w-full gap-2 sm:w-auto sm:grid-cols-[minmax(12rem,15rem)_10rem_13rem]">
-          <label className="relative block"><span className="sr-only">Search normalized registration plate</span><Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" /><Input className="pl-9" onChange={(event) => { setSearch(event.target.value); setPage(1); }} placeholder="Search registration plate" type="search" value={search} /></label>
-          <label><span className="sr-only">Filter by registration country</span><NativeSelect className="w-full" onChange={(event) => { setIssuingCountry(event.target.value); setPage(1); }} value={issuingCountry}><NativeSelectOption value="">All countries</NativeSelectOption>{data.countries.map((country) => <NativeSelectOption key={country} value={country}>{country}</NativeSelectOption>)}</NativeSelect></label>
-          <label><span className="sr-only">Filter by vehicle category</span><NativeSelect className="w-full" onChange={(event) => { setCategoryId(event.target.value); setPage(1); }} value={categoryId}><NativeSelectOption value="">All categories</NativeSelectOption>{data.categories.map((category) => <NativeSelectOption key={category.id} value={category.id}>{category.name}{category.active && category.group.active ? "" : " · inactive"}</NativeSelectOption>)}</NativeSelect></label>
+        <div className="grid w-full gap-2 sm:grid-cols-[minmax(16rem,1fr)_13rem_16rem]">
+          <InputGroup className="h-11 sm:h-10">
+            <InputGroupAddon><Search aria-hidden="true" /></InputGroupAddon>
+            <InputGroupInput aria-label="Search by registration plate" className="h-full text-base" onChange={(event) => { setSearch(event.target.value); setPage(1); }} placeholder="Search registration plates" type="search" value={search} />
+          </InputGroup>
+          <label><span className="sr-only">Filter by registration country</span><NativeSelect className="w-full [&_select]:h-10 [&_select]:px-3 [&_select]:pr-9 [&_select]:text-base [&_svg]:right-3 [&_svg]:size-4" onChange={(event) => { setIssuingCountry(event.target.value); setPage(1); }} value={issuingCountry}><NativeSelectOption value="">All countries</NativeSelectOption>{data.countries.map((country) => <NativeSelectOption key={country} value={country}>{country}</NativeSelectOption>)}</NativeSelect></label>
+          <label><span className="sr-only">Filter by vehicle category</span><NativeSelect className="w-full [&_select]:h-10 [&_select]:px-3 [&_select]:pr-9 [&_select]:text-base [&_svg]:right-3 [&_svg]:size-4" onChange={(event) => { setCategoryId(event.target.value); setPage(1); }} value={categoryId}><NativeSelectOption value="">All categories</NativeSelectOption>{data.categories.map((category) => <NativeSelectOption key={category.id} value={category.id}>{category.name}{category.active && category.group.active ? "" : " - inactive"}</NativeSelectOption>)}</NativeSelect></label>
         </div>
       </FrameHeader>
-      <FramePanel className="p-0">
-        {data.items.length === 0 && !loading ? <div className="flex min-h-40 flex-col items-center justify-center gap-2 px-4 text-center"><CarFront aria-hidden="true" className="size-5 text-muted-foreground" /><p className="text-sm font-medium">No vehicle records found</p><p className="text-sm text-muted-foreground">Adjust the filters or records will appear when an operator registers a vehicle.</p></div> : <DataGrid className="min-w-0" isLoading={loading} recordCount={data.total} table={table} tableLayout={{ dense: false, headerBackground: true, rowBorder: true, headerSticky: true }} tableClassNames={{ base: "min-w-[850px]", bodyRow: "[&>td]:py-3" }}>
-          <DataGridScrollArea orientation="horizontal"><DataGridTable /></DataGridScrollArea>
-          <DataGridPagination className="px-3" hideSizes />
-        </DataGrid>}
+      <FramePanel className="min-w-0 p-0">
+        {data.items.length ? (
+          <Table className="min-w-[960px]">
+            <TableHeader className="bg-muted/60">
+              <TableRow className="border-border/70 hover:bg-transparent">
+                <TableHead className="h-11 px-4">Registration plate</TableHead><TableHead className="h-11 px-4">Issuing country</TableHead><TableHead className="h-11 px-4">Vehicle category</TableHead><TableHead className="h-11 px-4">Vehicle group</TableHead><TableHead className="h-11 px-4">Record created</TableHead><TableHead className="h-11 px-4">Classification</TableHead>
+                <TableHead className="sticky right-0 z-20 h-11 bg-muted/60 px-4 text-right">Actions</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody aria-busy={loading} className={loading ? "opacity-60 transition-opacity" : undefined}>
+              {data.items.map((vehicle) => {
+                const classificationActive = vehicle.category.active && vehicle.category.group.active;
+                return <TableRow className="min-h-16" key={vehicle.id}>
+                  <TableCell className="whitespace-nowrap px-4 py-3 font-mono text-sm font-semibold text-foreground">{vehicle.normalizedPlate}</TableCell>
+                  <TableCell className="whitespace-nowrap px-4 py-3 font-mono text-sm text-muted-foreground">{vehicle.issuingCountry}</TableCell>
+                  <TableCell className="px-4 py-3"><span className="block font-medium">{vehicle.category.name}</span><span className="mt-0.5 block text-sm text-muted-foreground">{vehicle.category.code}</span></TableCell>
+                  <TableCell className="px-4 py-3"><span className="block">{vehicle.category.group.name}</span><span className="mt-0.5 block text-sm text-muted-foreground">{vehicle.category.group.code}</span></TableCell>
+                  <TableCell className="whitespace-nowrap px-4 py-3 text-sm text-muted-foreground">{formatDate(vehicle.createdAt)}</TableCell>
+                  <TableCell className="px-4 py-3"><Badge variant={classificationActive ? "success-light" : "warning-light"}>{classificationActive ? "Active" : "Inactive"}</Badge></TableCell>
+                  <TableCell className="sticky right-0 z-10 border-l border-border/70 bg-background px-4 py-3 text-right shadow-[-8px_0_8px_-8px_rgb(15_23_42_/_0.22)]"><Tooltip.Root>
+                    <Tooltip.Trigger render={<Button aria-label={"View " + vehicle.normalizedPlate + " details"} className="bg-background" onClick={() => setSelected(vehicle)} size="icon-sm" type="button" variant="outline" />}><Eye aria-hidden="true" /></Tooltip.Trigger>
+                    <Tooltip.Portal><Tooltip.Positioner className="z-[100]" side="top" sideOffset={8}><Tooltip.Popup className="z-[101] whitespace-nowrap rounded-md bg-foreground px-2 py-1 text-xs text-background shadow-md">View vehicle details</Tooltip.Popup></Tooltip.Positioner></Tooltip.Portal>
+                  </Tooltip.Root></TableCell>
+                </TableRow>;
+              })}
+            </TableBody>
+          </Table>
+        ) : (
+          <div className="flex min-h-40 flex-col items-center justify-center gap-2 px-4 text-center"><CarFront aria-hidden="true" className="size-5 text-muted-foreground" /><p className="text-sm font-medium">{loading ? "Loading vehicles" : "No vehicle records found"}</p><p className="text-sm text-muted-foreground">{loading ? "Vehicle records are being refreshed." : "Adjust the filters or records will appear when an operator registers a vehicle."}</p></div>
+        )}
       </FramePanel>
+      {data.items.length ? <FrameFooter className="flex-row items-center justify-between gap-3">
+        <p aria-live="polite" className="text-sm text-muted-foreground">Showing {(data.page - 1) * data.pageSize + 1} - {Math.min(data.page * data.pageSize, data.total)} of {data.total}</p>
+        <nav aria-label="Vehicle pages" className="flex items-center gap-1"><Button aria-label="Previous page" disabled={data.page <= 1 || loading} onClick={() => setPage((value) => Math.max(1, value - 1))} size="icon-sm" type="button" variant="outline"><ChevronLeft aria-hidden="true" /></Button><span className="min-w-20 px-2 text-center text-sm text-muted-foreground">{data.page} / {data.pageCount}</span><Button aria-label="Next page" disabled={data.page >= data.pageCount || loading} onClick={() => setPage((value) => Math.min(data.pageCount, value + 1))} size="icon-sm" type="button" variant="outline"><ChevronRight aria-hidden="true" /></Button></nav>
+      </FrameFooter> : null}
     </Frame>
-    {selected ? <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/45 p-4 backdrop-blur-[2px]" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelected(null); }}>
-      <section aria-labelledby="vehicle-detail-title" aria-modal="true" className="my-auto w-full max-w-xl rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl sm:p-6" role="dialog">
-        <div className="flex items-start justify-between gap-4"><div><p className="text-[10px] font-semibold uppercase tracking-[0.15em] text-foreground">Vehicle record</p><h3 className="mt-1 text-lg font-semibold text-slate-900" id="vehicle-detail-title">{selected.normalizedPlate}</h3><p className="mt-1 text-xs text-slate-500">Registration details on file</p></div><button aria-label="Close vehicle details" className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700" onClick={() => setSelected(null)} type="button"><X aria-hidden="true" className="size-4" /></button></div>
-        <dl className="mt-5 grid gap-3 sm:grid-cols-2">{[
-          ["Registration plate", selected.normalizedPlate], ["Issuing country", selected.issuingCountry],
-          ["Vehicle category", `${selected.category.name} (${selected.category.code})`], ["Vehicle group", `${selected.category.group.name} (${selected.category.group.code})`],
-          ["Classification status", selected.category.active && selected.category.group.active ? "Active" : "Inactive; retained for history"],
-          ["Record created", formatDate(selected.createdAt)], ["Last record update", formatDate(selected.updatedAt)],
-          ["Vehicle record ID", selected.id],
-        ].map(([label, value]) => <div className="rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-3" key={label}><dt className="text-[10px] font-medium uppercase tracking-wide text-slate-400">{label}</dt><dd className="mt-1 break-words text-xs font-medium text-slate-800">{value}</dd></div>)}</dl>
-        <p className="mt-4 rounded-xl border border-sky-100 bg-sky-50 px-3.5 py-3 text-[11px] leading-5 text-sky-900">A classification change affects future operations. Saved operation and assessment records remain unchanged.</p>
-        <div className="mt-4 flex justify-end border-t border-slate-100 pt-4"><button className="inline-flex h-9 items-center gap-2 rounded-xl border border-slate-200 px-3 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50" disabled={classificationSaving || activeCategories.every((category) => category.id === selected.categoryId)} onClick={openClassificationEditor} type="button"><Pencil aria-hidden="true" className="size-3.5" />Change classification</button></div>
-      </section>
-    </div> : null}
+    <Sheet onOpenChange={(open) => { if (!open && !classificationEditorOpen) setSelected(null); }} open={selected !== null}>
+      <SheetContent className="w-full gap-0 overflow-y-auto p-0 sm:max-w-lg" showCloseButton>
+        <SheetHeader className="border-b border-border px-5 py-4 pr-12">
+          <SheetTitle>{selected?.normalizedPlate ?? "Vehicle details"}</SheetTitle>
+          <SheetDescription>Vehicle record - {selected?.category.name ?? ""}</SheetDescription>
+        </SheetHeader>
+        {selected ? <>
+          <dl className="divide-y divide-border px-5">
+            {[
+              ["Issuing country", selected.issuingCountry],
+              ["Vehicle category", selected.category.name + " (" + selected.category.code + ")"],
+              ["Vehicle group", selected.category.group.name + " (" + selected.category.group.code + ")"],
+              ["Classification", selected.category.active && selected.category.group.active ? "Active" : "Inactive - retained for history"],
+              ["Record created", formatDate(selected.createdAt)],
+              ["Last updated", formatDate(selected.updatedAt)],
+            ].map(([label, value]) => <div className="grid grid-cols-[9rem_minmax(0,1fr)] gap-3 py-3 text-sm" key={label}><dt className="text-muted-foreground">{label}</dt><dd className="break-words font-medium text-foreground">{value}</dd></div>)}
+          </dl>
+          <SheetFooter className="border-t border-border px-5 py-4">
+            <p className="text-xs leading-relaxed text-muted-foreground">Classification changes apply to future operations. Existing operation and assessment records remain unchanged.</p>
+            <Button className="w-full" disabled={classificationSaving || activeCategories.every((category) => category.id === selected.categoryId)} onClick={openClassificationEditor} type="button" variant="outline"><Pencil aria-hidden="true" />Change classification</Button>
+          </SheetFooter>
+        </> : null}
+      </SheetContent>
+    </Sheet>
 
-    {selected && classificationEditorOpen ? <Dialog title="Reclassify vehicle" description="Choose the verified vehicle class. Provide the source used to confirm this change." onClose={() => { if (!classificationSaving) setClassificationEditorOpen(false); }}>
-      <form className="mt-5 space-y-4" onSubmit={(event) => void changeClassification(event)}>
-        <div className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-3 text-xs text-slate-700"><span className="font-semibold">{selected.normalizedPlate}</span><span className="ml-2 text-slate-500">Current: {selected.category.group.name} Â· {selected.category.name}</span></div>
-        <Field label="Verified vehicle classification" helper="Choose the specific class supported by the vehicle documents or inspection.">
-          <select className={inputClass + " bg-white"} onChange={(event) => setClassificationTargetId(event.target.value)} required value={classificationTargetId}>
-            <option disabled value="">Choose a classification</option>
-            {activeCategories.filter((category) => category.id !== selected.categoryId).map((category) => <option key={category.id} value={category.id}>{category.group.name} Â· {category.name}</option>)}
-          </select>
-        </Field>
-        <Field label="Reason and verification source" helper="Do not include personal or payment details.">
-          <textarea className="min-h-24 w-full resize-y rounded-xl border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-ring/60 focus:ring-4 focus:ring-ring/10" maxLength={1000} onChange={(event) => setClassificationReason(event.target.value)} placeholder="For example: matched to registration document / inspection record" required value={classificationReason} />
-        </Field>
-        {classificationError ? <p className="text-xs text-red-700" role="alert">{classificationError}</p> : null}
-        <FormActions saving={classificationSaving} saveLabel="Save classification" onCancel={() => setClassificationEditorOpen(false)} />
-      </form>
-    </Dialog> : null}
+    <DialogRoot onOpenChange={(open) => { if (!open && !classificationSaving) setClassificationEditorOpen(false); }} open={classificationEditorOpen}>
+      <DialogContent className="gap-0 overflow-hidden p-0 sm:max-w-lg">
+        <DialogHeader className="border-b border-border px-5 py-4 pr-12">
+          <DialogTitle>Reclassify vehicle</DialogTitle>
+          <DialogDescription>Choose the verified vehicle class and record its source.</DialogDescription>
+        </DialogHeader>
+        {selected ? <form className="space-y-4 p-5" onSubmit={(event) => void changeClassification(event)}>
+          <div className="rounded-lg border border-border bg-muted/50 px-3 py-2.5 text-sm"><span className="font-medium">{selected.normalizedPlate}</span><span className="ml-2 text-muted-foreground">Current: {selected.category.group.name} - {selected.category.name}</span></div>
+          <label className="block space-y-1.5 text-sm font-medium" htmlFor="vehicle-classification">Verified vehicle classification
+            <NativeSelect className="w-full [&_select]:h-10 [&_select]:px-3 [&_select]:pr-9 [&_select]:text-base [&_svg]:right-3 [&_svg]:size-4" id="vehicle-classification" onChange={(event) => setClassificationTargetId(event.target.value)} required value={classificationTargetId}>
+              <NativeSelectOption disabled value="">Choose a classification</NativeSelectOption>
+              {activeCategories.filter((category) => category.id !== selected.categoryId).map((category) => <NativeSelectOption key={category.id} value={category.id}>{category.group.name} - {category.name}</NativeSelectOption>)}
+            </NativeSelect>
+            <span className="block text-xs font-normal text-muted-foreground">Select the category supported by the vehicle documents or inspection.</span>
+          </label>
+          <label className="block space-y-1.5 text-sm font-medium" htmlFor="classification-reason">Reason and verification source
+            <Textarea className="min-h-24 resize-y px-3 py-2 text-base" id="classification-reason" maxLength={1000} onChange={(event) => setClassificationReason(event.target.value)} placeholder="For example: matched to registration document or inspection record" required value={classificationReason} />
+            <span className="block text-xs font-normal text-muted-foreground">Do not include personal or payment details.</span>
+          </label>
+          {classificationError ? <p className="text-sm text-destructive" role="alert">{classificationError}</p> : null}
+          <DialogFooter className="-mx-5 -mb-5 mt-5 border-t border-border bg-muted/50 px-5 py-4">
+            <div className="ml-auto flex w-fit gap-2">
+              <Button disabled={classificationSaving} onClick={() => setClassificationEditorOpen(false)} size="sm" type="button" variant="outline">Cancel</Button>
+              <Button disabled={classificationSaving} size="sm" type="submit">{classificationSaving ? "Saving..." : "Save classification"}</Button>
+            </div>
+          </DialogFooter>
+        </form> : null}
+      </DialogContent>
+    </DialogRoot>
   </div>;
 }

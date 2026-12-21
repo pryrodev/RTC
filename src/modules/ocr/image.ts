@@ -23,3 +23,19 @@ export async function validateAndPrepareImage(file: File) {
     .rotate().jpeg({ quality: 90, mozjpeg: true }).toBuffer();
   return { bytes: normalized, mimeType: "image/jpeg" as const, width, height };
 }
+
+/** Validate browser-generated live camera frames without doing another JPEG encode. */
+export async function validatePreviewFrame(file: File) {
+  if (file.type !== "image/jpeg") throw Object.assign(new Error("The camera preview must be a JPEG image."), { code: "INVALID_IMAGE_TYPE" });
+  if (file.size === 0 || file.size > 1_000_000) throw Object.assign(new Error("The camera preview frame is too large."), { code: "INVALID_IMAGE_SIZE" });
+
+  const bytes = Buffer.from(await file.arrayBuffer());
+  const metadata = await sharp(bytes, { failOn: "error", limitInputPixels: 1_000_000 }).metadata();
+  if (metadata.format !== "jpeg") throw Object.assign(new Error("The camera preview is not a valid JPEG."), { code: "INVALID_IMAGE_CONTENT" });
+  const { width = 0, height = 0 } = metadata;
+  if (width < 320 || height < 160 || width * height > 1_000_000) {
+    throw Object.assign(new Error("The camera preview dimensions are invalid."), { code: "INVALID_IMAGE_DIMENSIONS" });
+  }
+
+  return { bytes, mimeType: "image/jpeg" as const, width, height };
+}

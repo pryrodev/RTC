@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/sheet";
 import { useAdminPaymentDetail } from "@/features/admin/payments/hooks/use-admin-payment-detail";
 import type { AdminPaymentSheetData } from "@/modules/payments/admin-sheet-types";
+import type { PaymentLedgerRow } from "./payment-ledger-grid";
 
 function statusVariant(status: string) {
   if (status === "VERIFIED_PAID") return "success-light" as const;
@@ -123,6 +124,25 @@ function PaymentDetails({ payment }: { payment: AdminPaymentSheetData }) {
   );
 }
 
+function PaymentSummary({ payment }: { payment: PaymentLedgerRow }) {
+  return (
+    <div className="space-y-5">
+      <dl className="grid grid-cols-2 gap-x-5 gap-y-4 rounded-lg border border-border bg-muted/30 p-4 sm:grid-cols-3">
+        <DetailField label="Payment reference" value={payment.internalReference} />
+        <DetailField label="Amount received" value={money(payment.amount, payment.currency)} />
+        <DetailField label="Status" value={payment.status.replaceAll("_", " ")} />
+        <DetailField label="Operation" value={payment.operationReference} />
+        <DetailField label="Vehicle" value={payment.plate} />
+        <DetailField label="Border post" value={payment.border} />
+        <DetailField label="Operator" value={payment.operator} />
+        <DetailField label="Payment method" value={payment.method} />
+        <DetailField label="Provider" value={payment.provider} />
+        <DetailField label="Created" value={date(payment.createdAt)} />
+      </dl>
+    </div>
+  );
+}
+
 function PaymentDetailSkeleton() {
   return (
     <div aria-label="Loading payment details" className="flex flex-col gap-5" role="status">
@@ -140,9 +160,11 @@ function PaymentDetailSkeleton() {
 
 export default function PaymentDetailSheet({
   paymentId,
+  initialPayment,
   onOpenChange,
 }: {
   paymentId: string | null;
+  initialPayment: PaymentLedgerRow | null;
   onOpenChange: (open: boolean) => void;
 }) {
   const query = useAdminPaymentDetail(paymentId);
@@ -150,11 +172,11 @@ export default function PaymentDetailSheet({
 
   return (
     <Sheet onOpenChange={onOpenChange} open={Boolean(paymentId)}>
-      <SheetContent className="w-full gap-0 sm:max-w-xl" side="right">
-        <SheetHeader className="border-b border-border pr-12">
+      <SheetContent className="w-full gap-0 overflow-hidden p-0 data-[side=right]:sm:max-w-2xl data-[side=right]:lg:max-w-3xl" side="right">
+        <SheetHeader className="border-b border-border px-5 py-4 pr-14 sm:px-6">
           <div className="flex flex-wrap items-center gap-2">
             <SheetTitle>Payment details</SheetTitle>
-            {payment ? <Badge variant={statusVariant(payment.status)}>{payment.status.replaceAll("_", " ")}</Badge> : null}
+            {payment || initialPayment ? <Badge variant={statusVariant(payment?.status ?? initialPayment!.status)}>{(payment?.status ?? initialPayment!.status).replaceAll("_", " ")}</Badge> : null}
           </div>
           <SheetDescription>
             {payment ? `${payment.internalReference} · ${payment.merchantReference}` : "Provider and operation record"}
@@ -162,7 +184,7 @@ export default function PaymentDetailSheet({
         </SheetHeader>
 
         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
-          {query.isPending ? <PaymentDetailSkeleton /> : query.isError ? (
+          {payment ? <PaymentDetails payment={payment} /> : initialPayment ? <PaymentSummary payment={initialPayment} /> : query.isPending ? <PaymentDetailSkeleton /> : query.isError ? (
             <div className="flex flex-col items-start gap-3" role="alert">
               <p className="text-sm text-destructive">Payment details could not be loaded.</p>
               <Button onClick={() => void query.refetch()} size="sm" type="button" variant="outline">Try again</Button>

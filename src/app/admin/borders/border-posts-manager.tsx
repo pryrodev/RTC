@@ -1,21 +1,31 @@
 "use client";
 
 import {
-  ArrowDown,
-  ArrowUp,
+  Ban,
   ChevronLeft,
   ChevronRight,
   CirclePlus,
+  CircleCheck,
   MapPinned,
   Pencil,
   Search,
   X,
+  type LucideIcon,
 } from "lucide-react";
 import { useMemo, useState, type FormEvent } from "react";
-import { generateBorderPostCode } from "@/modules/borders/schema";
+import { Tooltip } from "@base-ui/react/tooltip";
+import { Frame, FrameFooter, FrameHeader, FramePanel, FrameTitle } from "@/components/reui/frame";
+import { Badge } from "@/components/reui/badge";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { notifySuccess } from "@/lib/notifications";
 import { useAdminResourceMutation } from "@/features/admin/shared/hooks/use-admin-resource-mutation";
 import { useAdminResourceQuery } from "@/features/admin/shared/hooks/use-admin-resource-query";
+import { generateBorderPostCode } from "@/modules/borders/schema";
 
 export type BorderPostRecord = {
   id: string;
@@ -61,6 +71,8 @@ export default function BorderPostsManager({ initialData, initialSearch = "" }: 
   const saveMutation = useAdminResourceMutation(["borders", "operators", "devices"]);
   const isSaving = saveMutation.isPending;
   const isLoading = listQuery.isFetching;
+  const pageCount = Math.max(1, data.pageCount);
+  const hasFilters = Boolean(search || status !== "all");
 
   function openCreateDialog() {
     setName("");
@@ -80,7 +92,11 @@ export default function BorderPostsManager({ initialData, initialSearch = "" }: 
     setErrorMessage(null);
 
     try {
-      await saveMutation.mutateAsync({ url: "/api/admin/borders", method: editor.mode === "create" ? "POST" : "PATCH", body: editor.mode === "create" ? { name } : { id: editor.borderPost.id, name } });
+      await saveMutation.mutateAsync({
+        url: "/api/admin/borders",
+        method: editor.mode === "create" ? "POST" : "PATCH",
+        body: editor.mode === "create" ? { name } : { id: editor.borderPost.id, name },
+      });
 
       setEditor(null);
       notifySuccess(editor.mode === "create" ? "Border post created." : "Border post updated.");
@@ -95,249 +111,246 @@ export default function BorderPostsManager({ initialData, initialSearch = "" }: 
     setErrorMessage(null);
 
     try {
-      await saveMutation.mutateAsync({ url: "/api/admin/borders", method: "PATCH", body: { id: statusConfirmation.borderPost.id, active: statusConfirmation.active } });
+      await saveMutation.mutateAsync({
+        url: "/api/admin/borders",
+        method: "PATCH",
+        body: { id: statusConfirmation.borderPost.id, active: statusConfirmation.active },
+      });
 
       setStatusConfirmation(null);
       notifySuccess(statusConfirmation.active ? "Border post activated." : "Border post deactivated.");
     } catch (error) {
-      setStatusConfirmation(null);
       setErrorMessage(error instanceof Error ? error.message : "The border post status could not be changed. Check your connection and try again.");
     }
   }
 
+  function clearFilters() {
+    setSearch("");
+    setStatus("all");
+    setPage(1);
+  }
+
   return (
-    <div className="space-y-6">
-      <header className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
-        <div>
-          <p className="text-[10px] font-semibold uppercase tracking-[0.17em] text-foreground">People & places</p>
-          <h2 className="mt-1.5 text-2xl font-semibold tracking-tight text-slate-950">Border posts</h2>
-          <p className="mt-1.5 max-w-2xl text-sm leading-6 text-slate-500">
-            Manage the border locations used to scope operator assignments and approved devices.
-          </p>
-        </div>
-        <button
-          className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-xl bg-primary px-4 text-xs font-semibold text-primary-foreground shadow-sm transition hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-          onClick={openCreateDialog}
-          type="button"
-        >
-          <CirclePlus aria-hidden="true" className="size-4" />
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <p className="text-sm text-muted-foreground">Manage the border locations used for operator assignments and approved devices.</p>
+        <Button className="w-full sm:w-auto" onClick={openCreateDialog} type="button">
+          <CirclePlus aria-hidden="true" data-icon="inline-start" />
           Add border post
-        </button>
-      </header>
+        </Button>
+      </div>
 
       {(errorMessage || listQuery.isError) && !editor && !statusConfirmation ? (
-        <div className="flex items-start justify-between gap-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-800" role="alert">
+        <div className="flex items-start justify-between gap-4 rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive" role="alert">
           <p>{errorMessage ?? listQuery.error?.message ?? "Border posts could not be loaded."}</p>
-          <button aria-label="Dismiss error" className="rounded p-0.5 hover:bg-red-100" onClick={() => setErrorMessage(null)} type="button">
-            <X aria-hidden="true" className="size-4" />
-          </button>
+          {errorMessage ? <Button aria-label="Dismiss error" onClick={() => setErrorMessage(null)} size="icon-sm" type="button" variant="ghost"><X aria-hidden="true" /></Button> : null}
         </div>
       ) : null}
-      <section className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-[0_4px_18px_-14px_rgba(15,23,42,0.3)]" aria-labelledby="border-list-heading">
-        <div className="flex flex-col gap-3 border-b border-slate-100 p-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
-          <div>
-            <h3 id="border-list-heading" className="text-sm font-semibold text-slate-900">All border posts</h3>
-            <p className="mt-1 text-[11px] text-slate-500">{data.total} {data.total === 1 ? "location" : "locations"} matching the selected filters{listQuery.isFetching ? " · refreshing…" : ""}</p>
+
+      <Frame aria-busy={isLoading} aria-label="Border posts" className="gap-0" spacing="sm">
+        <FrameHeader className="gap-3">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-baseline gap-3">
+              <FrameTitle>Border posts</FrameTitle>
+              <span className="text-sm text-muted-foreground">{data.total} {data.total === 1 ? "location" : "locations"}</span>
+            </div>
+            {hasFilters ? <Button onClick={clearFilters} size="sm" type="button" variant="ghost">Clear filters</Button> : null}
           </div>
-          <div className="flex flex-col gap-2 sm:flex-row">
-            <label className="relative block sm:w-[260px]">
+          <div className="grid min-w-0 gap-2 sm:grid-cols-[minmax(16rem,1fr)_12rem]">
+            <label className="min-w-0">
               <span className="sr-only">Search border posts</span>
-              <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
-              <input
-                className="h-10 w-full rounded-xl border border-slate-200 bg-white pl-9 pr-3 text-xs text-slate-800 outline-none placeholder:text-slate-400 focus:border-ring/50 focus:ring-4 focus:ring-ring/10"
-                onChange={(event) => { setSearch(event.target.value); setPage(1); }}
-                placeholder="Search name or code"
-                type="search"
-                value={search}
-              />
+              <InputGroup className="h-11 sm:h-10">
+                <InputGroupAddon>
+                  <Search aria-hidden="true" />
+                </InputGroupAddon>
+                <InputGroupInput
+                  className="h-full text-base"
+                  onChange={(event) => { setSearch(event.target.value); setPage(1); }}
+                  placeholder="Search by name or code"
+                  type="search"
+                  value={search}
+                />
+              </InputGroup>
             </label>
             <label>
               <span className="sr-only">Filter by status</span>
-              <select
-                className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs text-slate-700 outline-none focus:border-ring/50 focus:ring-4 focus:ring-ring/10 sm:w-[140px]"
+              <NativeSelect
+                className="w-full [&_select]:h-10 [&_select]:px-3 [&_select]:pr-9 [&_select]:text-base [&_svg]:right-3 [&_svg]:size-4"
                 onChange={(event) => { setStatus(event.target.value as typeof status); setPage(1); }}
                 value={status}
               >
-                <option value="all">All statuses</option>
-                <option value="active">Active only</option>
-                <option value="inactive">Inactive only</option>
-              </select>
+                <NativeSelectOption value="all">All statuses</NativeSelectOption>
+                <NativeSelectOption value="active">Active</NativeSelectOption>
+                <NativeSelectOption value="inactive">Inactive</NativeSelectOption>
+              </NativeSelect>
             </label>
           </div>
-        </div>
+        </FrameHeader>
 
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[680px] text-left">
-            <thead className="bg-slate-50/80">
-              <tr className="text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-400">
-                <th className="px-5 py-3.5">Border post</th>
-                <th className="px-5 py-3.5">Code</th>
-                <th className="px-5 py-3.5">Created</th>
-                <th className="px-5 py-3.5">Status</th>
-                <th className="px-5 py-3.5 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className={isLoading ? "opacity-50 transition-opacity" : ""}>
-              {data.items.map((borderPost) => (
-                <tr className="border-t border-slate-100 text-xs text-slate-700" key={borderPost.id}>
-                  <td className="px-5 py-4">
-                    <div className="flex items-center gap-3">
-                      <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-sky-50 text-foreground">
-                        <MapPinned aria-hidden="true" className="size-4" />
-                      </span>
-                      <span className="font-semibold text-slate-800">{borderPost.name}</span>
-                    </div>
-                  </td>
-                  <td className="px-5 py-4"><span className="rounded-md bg-slate-100 px-2 py-1 font-mono text-[11px] text-slate-600">{borderPost.code}</span></td>
-                  <td className="px-5 py-4 text-slate-500">{formatCreatedAt(borderPost.createdAt)}</td>
-                  <td className="px-5 py-4">
-                    <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[10px] font-medium ${borderPost.active ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-600"}`}>
-                      <span className={`size-1.5 rounded-full ${borderPost.active ? "bg-emerald-500" : "bg-slate-400"}`} />
-                      {borderPost.active ? "Active" : "Inactive"}
-                    </span>
-                  </td>
-                  <td className="px-5 py-4">
-                    <div className="flex justify-end gap-2">
-                      <button
-                        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 text-[10px] font-medium text-slate-600 transition hover:border-ring/30 hover:bg-sky-50 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-                        onClick={() => openEditDialog(borderPost)}
-                        type="button"
-                      >
-                        <Pencil aria-hidden="true" className="size-3.5" /> Edit
-                      </button>
-                      <button
-                        className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[10px] font-medium transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${borderPost.active ? "border-slate-200 text-slate-600 hover:border-amber-200 hover:bg-amber-50 hover:text-amber-800" : "border-emerald-200 bg-emerald-50/50 text-emerald-700 hover:bg-emerald-50"}`}
-                        onClick={() => setStatusConfirmation({ borderPost, active: !borderPost.active })}
-                        type="button"
-                      >
-                        {borderPost.active ? <><ArrowDown aria-hidden="true" className="size-3.5" /> Deactivate</> : <><ArrowUp aria-hidden="true" className="size-3.5" /> Activate</>}
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          {data.items.length === 0 ? (
+        <FramePanel className="min-w-0 p-0">
+          {data.items.length ? (
+            <Table className="min-w-[720px]">
+              <TableHeader className="bg-muted/60">
+                  <TableRow className="border-border/70 hover:bg-transparent">
+                  <TableHead className="h-11 px-4">Border post</TableHead>
+                  <TableHead className="h-11 px-4">Code</TableHead>
+                  <TableHead className="h-11 px-4">Created</TableHead>
+                  <TableHead className="h-11 px-4">Status</TableHead>
+                  <TableHead className="h-11 px-4 text-right">Actions</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody aria-busy={isLoading} className={isLoading ? "opacity-60 transition-opacity" : undefined}>
+                {data.items.map((borderPost) => (
+                  <TableRow className="h-[4.5rem]" key={borderPost.id}>
+                    <TableCell className="px-4 py-3">
+                      <div className="flex items-center gap-3">
+                        <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                          <MapPinned aria-hidden="true" className="size-4" />
+                        </span>
+                        <span className="font-medium">{borderPost.name}</span>
+                      </div>
+                    </TableCell>
+                    <TableCell className="px-4 py-3 font-mono text-sm text-muted-foreground">{borderPost.code}</TableCell>
+                    <TableCell className="px-4 py-3 text-muted-foreground">{formatCreatedAt(borderPost.createdAt)}</TableCell>
+                    <TableCell className="px-4 py-3">
+                      <Badge className="gap-1.5" radius="full" size="lg" variant={borderPost.active ? "success-light" : "outline"}>
+                        <span aria-hidden="true" className={`size-1.5 rounded-full ${borderPost.active ? "bg-success" : "bg-muted-foreground/60"}`} />
+                        {borderPost.active ? "Active" : "Inactive"}
+                      </Badge>
+                    </TableCell>
+                    <TableCell className="px-4 py-3">
+                      <div className="flex justify-end gap-1">
+                        <RowActionButton
+                          icon={Pencil}
+                          label={`Edit ${borderPost.name}`}
+                          onClick={() => openEditDialog(borderPost)}
+                          tone="edit"
+                        />
+                        <RowActionButton
+                          icon={borderPost.active ? Ban : CircleCheck}
+                          label={`${borderPost.active ? "Deactivate" : "Activate"} ${borderPost.name}`}
+                          onClick={() => { setErrorMessage(null); setStatusConfirmation({ borderPost, active: !borderPost.active }); }}
+                          tone={borderPost.active ? "deactivate" : "activate"}
+                        />
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          ) : (
             <div className="flex min-h-56 flex-col items-center justify-center px-5 py-10 text-center">
-              <span className="flex size-12 items-center justify-center rounded-2xl bg-slate-100 text-slate-500"><MapPinned aria-hidden="true" className="size-5" /></span>
-              <p className="mt-4 text-sm font-semibold text-slate-800">No border posts found</p>
-              <p className="mt-1 max-w-sm text-xs leading-5 text-slate-500">Try a different search or add a border post to set up an operator location.</p>
-              {search || status !== "all" ? (
-                <button className="mt-4 text-xs font-semibold text-foreground hover:underline" onClick={() => { setSearch(""); setStatus("all"); setPage(1); }} type="button">
-                  Clear filters
-                </button>
-              ) : (
-                <button className="mt-4 text-xs font-semibold text-foreground hover:underline" onClick={openCreateDialog} type="button">
-                  Add the first border post
-                </button>
-              )}
+              <span className="flex size-11 items-center justify-center rounded-xl bg-muted text-muted-foreground"><MapPinned aria-hidden="true" className="size-5" /></span>
+              <p className="mt-3 font-medium">{hasFilters ? "No matching border posts" : "No border posts yet"}</p>
+              <p className="mt-1 max-w-sm text-sm text-muted-foreground">{hasFilters ? "Try a different search or clear the filters." : "Add a border post to make it available for operator assignments."}</p>
+              {hasFilters ? <Button className="mt-4" onClick={clearFilters} size="sm" type="button" variant="outline">Clear filters</Button> : <Button className="mt-4" onClick={openCreateDialog} size="sm" type="button">Add border post</Button>}
             </div>
-          ) : null}
-        </div>
+          )}
+        </FramePanel>
 
-        <div className="flex flex-col gap-3 border-t border-slate-100 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-5">
-          <p className="text-[11px] text-slate-500">
-            {data.total === 0 ? "No results" : `Showing ${(page - 1) * data.pageSize + 1}–${Math.min(page * data.pageSize, data.total)} of ${data.total}`}
-          </p>
-          <div className="flex items-center justify-end gap-2">
-            <button
-              aria-label="Previous page"
-              className="flex size-8 items-center justify-center rounded-lg border border-slate-200 text-slate-600 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
-              disabled={page <= 1 || isLoading}
-              onClick={() => setPage((value) => Math.max(1, value - 1))}
-              type="button"
-            >
-              <ChevronLeft aria-hidden="true" className="size-4" />
-            </button>
-            <span className="min-w-16 text-center text-[11px] text-slate-500">Page {data.page} of {data.pageCount}</span>
-            <button
-              aria-label="Next page"
-              className="flex size-8 items-center justify-center rounded-lg border border-slate-200 text-slate-600 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
-              disabled={page >= data.pageCount || isLoading}
-              onClick={() => setPage((value) => Math.min(data.pageCount, value + 1))}
-              type="button"
-            >
-              <ChevronRight aria-hidden="true" className="size-4" />
-            </button>
-          </div>
-        </div>
-      </section>
-
-      {editor ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-4 backdrop-blur-[2px]" onMouseDown={(event) => { if (event.target === event.currentTarget && !isSaving) setEditor(null); }}>
-          <section aria-labelledby="border-editor-title" aria-modal="true" className="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl sm:p-6" role="dialog">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <h3 className="text-base font-semibold text-slate-900" id="border-editor-title">{editor.mode === "create" ? "Add border post" : "Edit border post"}</h3>
-                <p className="mt-1 text-xs leading-5 text-slate-500">The border code is generated from its name and stays fixed after creation.</p>
-              </div>
-              <button aria-label="Close dialog" className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700" disabled={isSaving} onClick={() => setEditor(null)} type="button">
-                <X aria-hidden="true" className="size-4" />
-              </button>
-            </div>
-            <form className="mt-5 space-y-4" onSubmit={saveBorderPost}>
-              <label className="block space-y-1.5 text-xs font-medium text-slate-700">
-                <span>Border post name</span>
-                <input
-                  autoFocus
-                  className="h-10 w-full rounded-xl border border-slate-200 px-3 text-xs text-slate-800 outline-none focus:border-ring/50 focus:ring-4 focus:ring-ring/10"
-                  maxLength={120}
-                  minLength={2}
-                  onChange={(event) => setName(event.target.value)}
-                  placeholder="Enter the location name"
-                  required
-                  value={name}
-                />
-              </label>
-              <div className="space-y-1.5 text-xs font-medium text-slate-700">
-                <span className="block">Border code</span>
-                <output aria-live="polite" className="flex h-10 w-full items-center rounded-xl border border-slate-200 bg-slate-50 px-3 font-mono text-xs text-slate-700">
-                  {editor.mode === "edit" ? editor.borderPost.code : generatedCode || "Enter a name to generate the code"}
-                </output>
-                <span className="block text-[10px] font-normal text-slate-400">{editor.mode === "create" ? "Generated from the name. A suffix is added if the code already exists." : "Codes stay fixed after creation because assignments refer to this location."}</span>
-              </div>
-              {errorMessage ? <p className="text-xs text-red-700" role="alert">{errorMessage}</p> : null}
-              <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
-                <button className="h-9 rounded-xl px-3 text-xs font-medium text-slate-600 hover:bg-slate-100" disabled={isSaving} onClick={() => setEditor(null)} type="button">Cancel</button>
-                <button className="inline-flex h-9 items-center justify-center rounded-xl bg-primary px-4 text-xs font-semibold text-primary-foreground transition hover:bg-primary/90 disabled:cursor-wait disabled:opacity-60" disabled={isSaving} type="submit">
-                  {isSaving ? "Saving…" : editor.mode === "create" ? "Create border post" : "Save changes"}
-                </button>
-              </div>
-            </form>
-          </section>
-        </div>
-      ) : null}
-
-      {statusConfirmation ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-4 backdrop-blur-[2px]" onMouseDown={(event) => { if (event.target === event.currentTarget && !isSaving) setStatusConfirmation(null); }}>
-          <section aria-labelledby="border-status-title" aria-modal="true" className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-2xl sm:p-6" role="dialog">
-            <div className={`flex size-10 items-center justify-center rounded-xl ${statusConfirmation.active ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700"}`}>
-              {statusConfirmation.active ? <ArrowUp aria-hidden="true" className="size-5" /> : <ArrowDown aria-hidden="true" className="size-5" />}
-            </div>
-            <h3 className="mt-4 text-base font-semibold text-slate-900" id="border-status-title">
-              {statusConfirmation.active ? "Activate this border post?" : "Deactivate this border post?"}
-            </h3>
-            <p className="mt-2 text-xs leading-5 text-slate-500">
-              {statusConfirmation.active
-                ? `${statusConfirmation.borderPost.name} will be available for operator assignments.`
-                : `${statusConfirmation.borderPost.name} will no longer be available to operators. Existing assignments will remain saved.`}
+        {data.items.length ? (
+          <FrameFooter className="flex-row items-center justify-between gap-3">
+            <p aria-live="polite" className="text-sm text-muted-foreground">
+              {data.total === 0 ? "No results" : `Showing ${(page - 1) * data.pageSize + 1}–${Math.min(page * data.pageSize, data.total)} of ${data.total}`}
             </p>
-            {errorMessage ? <p className="mt-3 text-xs text-red-700" role="alert">{errorMessage}</p> : null}
-            <div className="mt-5 flex justify-end gap-2 border-t border-slate-100 pt-4">
-              <button className="h-9 rounded-xl px-3 text-xs font-medium text-slate-600 hover:bg-slate-100" disabled={isSaving} onClick={() => setStatusConfirmation(null)} type="button">Cancel</button>
-              <button
-                className={`h-9 rounded-xl px-4 text-xs font-semibold text-white disabled:cursor-wait disabled:opacity-60 ${statusConfirmation.active ? "bg-emerald-600 hover:bg-emerald-700" : "bg-amber-600 hover:bg-amber-700"}`}
+            <nav aria-label="Border post pages" className="flex items-center gap-1">
+              <Button aria-label="Previous page" disabled={page <= 1 || isLoading} onClick={() => setPage((value) => Math.max(1, value - 1))} size="icon-sm" type="button" variant="outline"><ChevronLeft aria-hidden="true" /></Button>
+              <span className="min-w-20 px-2 text-center text-sm text-muted-foreground">{page} / {pageCount}</span>
+              <Button aria-label="Next page" disabled={page >= pageCount || isLoading} onClick={() => setPage((value) => Math.min(pageCount, value + 1))} size="icon-sm" type="button" variant="outline"><ChevronRight aria-hidden="true" /></Button>
+            </nav>
+          </FrameFooter>
+        ) : null}
+      </Frame>
+
+      <Dialog onOpenChange={(open) => { if (!open && !isSaving) { setEditor(null); setErrorMessage(null); } }} open={editor !== null}>
+        <DialogContent className="gap-0 overflow-hidden p-0 sm:max-w-lg" showCloseButton>
+          <DialogHeader className="border-b border-border px-5 py-4 pr-12 sm:px-6">
+            <DialogTitle>{editor?.mode === "create" ? "Add border post" : "Edit border post"}</DialogTitle>
+            <DialogDescription>The code is generated from the name and stays fixed after creation.</DialogDescription>
+          </DialogHeader>
+          <form className="space-y-4 p-5 sm:p-6" onSubmit={saveBorderPost}>
+            <label className="block space-y-1.5">
+              <span className="font-medium">Border post name</span>
+              <Input
+                autoFocus
+                className="h-11 text-base"
+                maxLength={120}
+                minLength={2}
+                onChange={(event) => setName(event.target.value)}
+                placeholder="Enter the location name"
+                required
+                value={name}
+              />
+            </label>
+            <div className="space-y-2">
+              <span className="block font-medium">Border code</span>
+              <output aria-live="polite" className="flex min-h-11 items-center rounded-lg border border-border bg-muted/50 px-3 font-mono text-sm text-muted-foreground">
+                {editor?.mode === "edit" ? editor.borderPost.code : generatedCode || "Enter a name to generate the code"}
+              </output>
+              <p className="text-sm text-muted-foreground">{editor?.mode === "create" ? "A suffix is added if this code already exists." : "Codes stay fixed because assignments refer to this location."}</p>
+            </div>
+            {errorMessage ? <p className="text-sm text-destructive" role="alert">{errorMessage}</p> : null}
+            <DialogFooter className="-mx-5 -mb-5 flex-row justify-end sm:-mx-6 sm:-mb-6">
+              <Button disabled={isSaving} onClick={() => { setEditor(null); setErrorMessage(null); }} size="sm" type="button" variant="outline">Cancel</Button>
+              <Button disabled={isSaving} size="sm" type="submit">{isSaving ? "Saving…" : editor?.mode === "create" ? "Create border post" : "Save changes"}</Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog onOpenChange={(open) => { if (!open && !isSaving) { setStatusConfirmation(null); setErrorMessage(null); } }} open={statusConfirmation !== null}>
+        <DialogContent className="gap-0 overflow-hidden p-0 sm:max-w-md" showCloseButton>
+          <DialogHeader className="border-b border-border px-5 py-4 pr-12 sm:px-6">
+            <DialogTitle>{statusConfirmation?.active ? "Activate border post?" : "Deactivate border post?"}</DialogTitle>
+            <DialogDescription>
+              {statusConfirmation?.active
+                ? `${statusConfirmation.borderPost.name} will be available for operator assignments.`
+                : `${statusConfirmation?.borderPost.name} will no longer be available for new operator assignments. Existing records remain saved.`}
+            </DialogDescription>
+          </DialogHeader>
+          {errorMessage ? <p className="px-5 pt-4 text-sm text-destructive" role="alert">{errorMessage}</p> : null}
+          <DialogFooter className="flex-row justify-end pb-6">
+            <div className="ml-auto flex w-fit flex-none gap-2 px-2">
+              <Button className="w-auto flex-none" disabled={isSaving} onClick={() => { setStatusConfirmation(null); setErrorMessage(null); }} size="sm" type="button" variant="outline">Cancel</Button>
+              <Button
+                className={`w-auto flex-none ${statusConfirmation?.active ? "bg-success text-success-foreground hover:bg-success/90" : "border-destructive bg-destructive text-destructive-foreground hover:bg-destructive/90"}`}
                 disabled={isSaving}
                 onClick={updateStatus}
+                size="sm"
                 type="button"
               >
-                {isSaving ? "Saving…" : statusConfirmation.active ? "Activate border" : "Deactivate border"}
-              </button>
+                {isSaving ? "Saving…" : statusConfirmation?.active ? "Activate" : "Deactivate"}
+              </Button>
             </div>
-          </section>
-        </div>
-      ) : null}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
+  );
+}
+
+function RowActionButton({ icon: Icon, label, onClick, tone }: {
+  icon: LucideIcon;
+  label: string;
+  onClick: () => void;
+  tone: "edit" | "activate" | "deactivate";
+}) {
+  const toneClass = {
+    edit: "border-primary/40 bg-primary/10 text-primary hover:bg-primary/20",
+    activate: "border-success/35 bg-success/10 text-success-foreground hover:bg-success/20",
+    deactivate: "border-destructive/35 bg-destructive/5 text-destructive hover:bg-destructive/10",
+  }[tone];
+
+  return (
+    <Tooltip.Root>
+      <Tooltip.Trigger render={<Button aria-label={label} className={toneClass} onClick={onClick} size="icon-sm" type="button" variant="outline" />}>
+        <Icon aria-hidden="true" />
+      </Tooltip.Trigger>
+      <Tooltip.Portal>
+        <Tooltip.Positioner side="top" sideOffset={6}>
+          <Tooltip.Popup className="z-50 rounded-md bg-foreground px-2 py-1 text-xs text-background shadow-md">{label}</Tooltip.Popup>
+        </Tooltip.Positioner>
+      </Tooltip.Portal>
+    </Tooltip.Root>
   );
 }

@@ -7,7 +7,7 @@ import { createTaxAssessmentSnapshot, reassessNoMatchSnapshot } from "@/modules/
 import {
   assessOperationSchema, createOperationSchema, operationSearchSchema, operationStatusSchema,
   registerOperatorVehicleSchema, verifyVehicleSchema,
-  updateOperationMovementSchema, type AssessOperationInput, type OperationSearch,
+  updateOperationMovementSchema, updateOperationCategorySchema, type AssessOperationInput, type OperationSearch,
 } from "@/modules/operations/schema";
 import { operatorVehicleSearchSchema } from "@/modules/operations/schema";
 import { canTransitionOperation } from "@/modules/operations/state-machine";
@@ -47,13 +47,26 @@ function buildWhere(filters: OperationSearch): Prisma.BorderOperationWhereInput 
 }
 
 async function reserveVehicleMovementVersion(tx: Prisma.TransactionClient, vehicleId: string) {
-  const locked = await tx.vehicle.updateMany({
-    where: { id: vehicleId },
-    data: { movementVersion: { increment: 1 } },
-  });
-  if (locked.count !== 1) throw serviceError("Choose a registered vehicle.", "VEHICLE_NOT_FOUND");
-  const vehicle = await tx.vehicle.findUniqueOrThrow({ where: { id: vehicleId }, select: { movementVersion: true } });
-  return vehicle.movementVersion;
+  try {
+    return await tx.vehicle.update({
+      where: { id: vehicleId },
+      data: { movementVersion: { increment: 1 } },
+      include: {
+        category: { include: { group: true } },
+        operations: {
+          where: { status: { not: "CANCELLED" } },
+          orderBy: { movementSequence: "desc" },
+          take: 1,
+          select: { movementDirection: true },
+        },
+      },
+    });
+  } catch (error) {
+    if (typeof error === "object" && error !== null && "code" in error && error.code === "P2025") {
+      throw serviceError("Choose a registered vehicle.", "VEHICLE_NOT_FOUND");
+    }
+    throw error;
+  }
 }
 
 async function getLatestVehicleMovement(tx: Prisma.TransactionClient, vehicleId: string, excludingOperationId?: string) {
@@ -173,30 +186,32 @@ export async function getOperatorOperation(id: string, operatorUserId: string, b
 
 export async function createOperation(input: unknown, actorUserId: string, borderPostId: string, deviceId: string) {
   const data = createOperationSchema.parse(input);
+  let identificationMethod = data.identification?.method ?? "MANUAL";
+  let ocrReceipt: ReturnType<typeof verifyOcrReceipt> | null = null;
+  if (identificationMethod === "OCR") {
+    try {
+      ocrReceipt = verifyOcrReceipt(data.identification?.ocrReceipt ?? "", { actorUserId, deviceId });
+    } catch (error) {
+      const code = typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
+      if (code !== "OCR_RECEIPT_INVALID") throw error;
+      // Plate and country were already reviewed by the operator at the identify step.
+      // An unusable proof may omit OCR evidence, but must not block recording movement.
+      identificationMethod = "MANUAL";
+    }
+  }
   return runOperationTransaction(() => prisma.$transaction(async (tx) => {
-    const movementSequence = await reserveVehicleMovementVersion(tx, data.vehicleId);
-    const previous = await tx.borderOperation.findUnique({ where: { idempotencyKey: data.idempotencyKey } });
+    const previous = await tx.borderOperation.findUnique({
+      where: { idempotencyKey: data.idempotencyKey },
+      select: { id: true, operatorUserId: true, borderPostId: true, vehicleId: true, movementDirection: true },
+    });
     if (previous) {
       if (previous.operatorUserId !== actorUserId || previous.borderPostId !== borderPostId || previous.vehicleId !== data.vehicleId || previous.movementDirection !== data.movementDirection) throw serviceError("This idempotency key was already used for a different operation.", "IDEMPOTENCY_CONFLICT");
       return serializeOperationDetail(await tx.borderOperation.findUniqueOrThrow({ where: { id: previous.id }, include: fullOperationInclude }));
     }
-    let identificationMethod = data.identification?.method ?? "MANUAL";
-    let ocrReceipt: ReturnType<typeof verifyOcrReceipt> | null = null;
-    if (identificationMethod === "OCR") {
-      try {
-        ocrReceipt = verifyOcrReceipt(data.identification?.ocrReceipt ?? "", { actorUserId, deviceId });
-      } catch (error) {
-        const code = typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
-        if (code !== "OCR_RECEIPT_INVALID") throw error;
-        // Plate and country were already reviewed by the operator at the identify step.
-        // An unusable proof may omit OCR evidence, but must not block recording movement.
-        identificationMethod = "MANUAL";
-      }
-    }
-    const vehicle = await tx.vehicle.findUnique({ where: { id: data.vehicleId }, include: { category: { include: { group: true } } } });
-    if (!vehicle) throw serviceError("Choose a registered vehicle.", "VEHICLE_NOT_FOUND");
+    const vehicle = await reserveVehicleMovementVersion(tx, data.vehicleId);
+    const movementSequence = vehicle.movementVersion;
     if (!vehicle.category.active || !vehicle.category.group.active) throw serviceError("Inactive vehicle classifications cannot begin new operations.", "CATEGORY_INACTIVE");
-    assertVehicleMovementCanFollow(data.movementDirection, await getLatestVehicleMovement(tx, vehicle.id));
+    assertVehicleMovementCanFollow(data.movementDirection, vehicle.operations[0] ?? null);
     const confirmedPlate = data.identification?.confirmedPlate ?? vehicle.normalizedPlate;
     if (ocrReceipt && confirmedPlate !== vehicle.normalizedPlate) throw serviceError("The selected vehicle does not match the confirmed OCR plate.", "OCR_PLATE_MISMATCH");
     const reference = createOperationReference();
@@ -211,18 +226,18 @@ export async function createOperation(input: unknown, actorUserId: string, borde
         { actorUserId, eventType: "OPERATION_INITIATED", toStatus: "INITIATED", summary: "Started a border operation." },
         { actorUserId, eventType: "VEHICLE_MATCHED", fromStatus: "INITIATED", toStatus: "VEHICLE_VERIFIED", summary: "Operator matched the identified plate to the registry vehicle and recorded the movement." },
       ] },
-    } });
-    if (ocrReceipt) {
-      await tx.vehicleOcrEvidence.create({ data: {
-        receiptId: ocrReceipt.id, operationId: operation.id, provider: ocrReceipt.provider, model: ocrReceipt.model,
+      ...(ocrReceipt ? { ocrEvidence: { create: {
+        receiptId: ocrReceipt.id, provider: ocrReceipt.provider, model: ocrReceipt.model,
         recognizedPlate: ocrReceipt.recognizedPlate, confidence: ocrReceipt.confidence === undefined ? null : new Prisma.Decimal(ocrReceipt.confidence.toFixed(4)),
         correctedPlate: confirmedPlate === ocrReceipt.recognizedPlate ? null : confirmedPlate,
-      } });
-    }
-    await audit(tx, actorUserId, borderPostId, operation.id, "OPERATION_INITIATED", "Started a border operation with an operator-matched registry vehicle.");
-    await audit(tx, actorUserId, borderPostId, operation.id, "VEHICLE_IDENTIFICATION_SOURCE_RECORDED", ocrReceipt
-      ? `Plate identification was operator-confirmed from ${ocrReceipt.provider} model ${ocrReceipt.model}; no source image was retained.`
-      : "Vehicle identification was entered and confirmed manually.");
+      } } } : {}),
+    } });
+    await tx.auditLog.createMany({ data: [
+      { actorUserId, borderPostId, targetId: operation.id, targetType: "BORDER_OPERATION", action: "OPERATION_INITIATED", summary: "Started a border operation with an operator-matched registry vehicle." },
+      { actorUserId, borderPostId, targetId: operation.id, targetType: "BORDER_OPERATION", action: "VEHICLE_IDENTIFICATION_SOURCE_RECORDED", summary: ocrReceipt
+        ? `Plate identification was operator-confirmed from ${ocrReceipt.provider} model ${ocrReceipt.model}; no source image was retained.`
+        : "Vehicle identification was entered and confirmed manually." },
+    ] });
     return {
       id: operation.id,
       reference: operation.reference,
@@ -246,7 +261,7 @@ export async function createOperation(input: unknown, actorUserId: string, borde
         operations: [],
       },
     };
-  }, { isolationLevel: "Serializable" }));
+  }, { isolationLevel: "Serializable", maxWait: 10_000, timeout: 15_000 }));
 }
 
 async function runOperationTransaction<T>(run: () => Promise<T>): Promise<T> {
@@ -452,6 +467,70 @@ export async function updateOperatorOperationMovement(id: string, input: unknown
   return serializeOperationDetail(operation);
 }
 
+export async function updateOperatorOperationCategory(id: string, input: unknown, actorUserId: string, borderPostId: string) {
+  const data = updateOperationCategorySchema.parse(input);
+  return prisma.$transaction(async (tx) => {
+    const operation = await tx.borderOperation.findFirst({
+      where: { id, borderPostId },
+      include: {
+        vehicle: { include: { category: { include: { group: true } } } },
+        assessment: { select: { decision: true, _count: { select: { lines: true, paymentAttempts: true, receipts: true } } } },
+      },
+    });
+    if (!operation) throw serviceError("Operation not found.", "NOT_FOUND");
+    const canCorrectUnassessed = operation.status === "VEHICLE_VERIFIED" && operation.assessment === null;
+    const canCorrectNoMatch = operation.status === "UNDER_REVIEW"
+      && operation.assessment?.decision === "NO_MATCH"
+      && operation.assessment._count.lines === 0
+      && operation.assessment._count.paymentAttempts === 0
+      && operation.assessment._count.receipts === 0;
+    if (!canCorrectUnassessed && !canCorrectNoMatch) {
+      throw serviceError("Category can only be corrected before payment, or while an unpaid NO MATCH result is under review.", "CATEGORY_CHANGE_NOT_ALLOWED");
+    }
+    if (operation.vehicle.categoryId === data.categoryId) throw serviceError("Choose a different vehicle category.", "CATEGORY_UNCHANGED");
+
+    const category = await tx.vehicleCategory.findUnique({
+      where: { id: data.categoryId },
+      select: { id: true, code: true, name: true, active: true, group: { select: { code: true, name: true, active: true } } },
+    });
+    if (!category) throw serviceError("Choose a registered vehicle category.", "CATEGORY_NOT_FOUND");
+    if (!category.active || !category.group.active) throw serviceError("Choose an active vehicle category.", "CATEGORY_INACTIVE");
+
+    await tx.vehicle.update({
+      where: { id: operation.vehicle.id, categoryId: operation.vehicle.categoryId },
+      data: { categoryId: category.id },
+    });
+    const snapshot = {
+      ...safeJsonRecord(operation.vehicleSnapshot),
+      categoryId: category.id,
+      categoryCode: category.code,
+      categoryName: category.name,
+      groupCode: category.group.code,
+      groupName: category.group.name,
+    } as Prisma.InputJsonValue;
+    await tx.borderOperation.update({ where: { id: operation.id }, data: { vehicleSnapshot: snapshot } });
+    const summary = `Corrected vehicle category from ${operation.vehicle.category.group.name} · ${operation.vehicle.category.name} to ${category.group.name} · ${category.name} before payment assessment.`;
+    await tx.operationEvent.create({ data: {
+      operationId: operation.id,
+      actorUserId,
+      eventType: "VEHICLE_CATEGORY_CORRECTED",
+      fromStatus: operation.status,
+      toStatus: operation.status,
+      summary,
+    } });
+    await tx.auditLog.create({ data: {
+      actorUserId,
+      borderPostId,
+      targetId: operation.id,
+      targetType: "BORDER_OPERATION",
+      action: "VEHICLE_CATEGORY_CORRECTED",
+      summary,
+    } });
+    const updated = await tx.borderOperation.findUniqueOrThrow({ where: { id: operation.id }, include: fullOperationInclude });
+    return serializeOperationDetail(updated);
+  }, { isolationLevel: "Serializable", maxWait: 10_000, timeout: 15_000 });
+}
+
 export async function cancelOperation(id: string, actorUserId: string, reason: string, scope: { borderPostId?: string; admin?: boolean } = {}) {
   const parsedReason = reason.trim();
   if (parsedReason.length < 5 || parsedReason.length > 2000) throw serviceError("Provide a cancellation reason between 5 and 2000 characters.", "INVALID_REASON");
@@ -529,9 +608,11 @@ export async function exportOperations(input: OperationSearch) {
     ["Reference", "Plate", "Country", "Category", "Border post", "Movement", "Operator", "Assessment", "Currency", "Payment status", "Operation status", "Created at"],
     ...items.map((operation) => {
       const totals = safeJsonRecord(operation.assessment?.currencyTotals ?? null);
+      const vehicleSnapshot = safeJsonRecord(operation.vehicleSnapshot);
       const summary = Object.entries(totals).map(([currency, amount]) => `${currency} ${String(amount)}`).join("; ");
       const payment = operation.assessment?.paymentAttempts[0]?.status ?? "NO_ATTEMPTS";
-      return [operation.reference, operation.vehicle.normalizedPlate, operation.vehicle.issuingCountry, operation.vehicle.category.name, operation.borderPost.name, operation.movementDirection, operation.operator.name, summary, Object.keys(totals).join("; "), payment, operation.status, operation.createdAt.toISOString()];
+      const categoryName = typeof vehicleSnapshot.categoryName === "string" ? vehicleSnapshot.categoryName : operation.vehicle.category.name;
+      return [operation.reference, operation.vehicle.normalizedPlate, operation.vehicle.issuingCountry, categoryName, operation.borderPost.name, operation.movementDirection, operation.operator.name, summary, Object.keys(totals).join("; "), payment, operation.status, operation.createdAt.toISOString()];
     }),
   ];
   return rows.map((row) => row.map(csvCell).join(",")).join("\r\n");
@@ -570,6 +651,8 @@ function serializeAssessment(assessment: { createdAt: Date; lines: Array<{ amoun
 
 function serializeOperationListItem(operation: Prisma.BorderOperationGetPayload<{ include: typeof operationListInclude }>) {
   const attempts = operation.assessment?.paymentAttempts ?? [];
+  const vehicleSnapshot = safeJsonRecord(operation.vehicleSnapshot);
+  const category = operation.vehicle.category;
   const paymentStatus = attempts.find((attempt) => attempt.status === "REVIEW_REQUIRED")?.status
     ?? attempts.find((attempt) => attempt.status === "PENDING" || attempt.status === "CREATED")?.status
     ?? attempts[0]?.status ?? "NO_ATTEMPTS";
@@ -577,7 +660,7 @@ function serializeOperationListItem(operation: Prisma.BorderOperationGetPayload<
   return {
     id: operation.id, reference: operation.reference, movementDirection: operation.movementDirection, identificationMethod: operation.identificationMethod, status: operation.status,
     createdAt: operation.createdAt.toISOString(), updatedAt: operation.updatedAt.toISOString(),
-    vehicle: { id: operation.vehicle.id, normalizedPlate: operation.vehicle.normalizedPlate, issuingCountry: operation.vehicle.issuingCountry, category: { id: operation.vehicle.category.id, code: operation.vehicle.category.code, name: operation.vehicle.category.name, active: operation.vehicle.category.active, group: { id: operation.vehicle.category.group.id, code: operation.vehicle.category.group.code, name: operation.vehicle.category.group.name } } },
+    vehicle: { id: operation.vehicle.id, normalizedPlate: operation.vehicle.normalizedPlate, issuingCountry: operation.vehicle.issuingCountry, category: { id: typeof vehicleSnapshot.categoryId === "string" ? vehicleSnapshot.categoryId : category.id, code: typeof vehicleSnapshot.categoryCode === "string" ? vehicleSnapshot.categoryCode : category.code, name: typeof vehicleSnapshot.categoryName === "string" ? vehicleSnapshot.categoryName : category.name, active: category.active, group: { id: category.group.id, code: typeof vehicleSnapshot.groupCode === "string" ? vehicleSnapshot.groupCode : category.group.code, name: typeof vehicleSnapshot.groupName === "string" ? vehicleSnapshot.groupName : category.group.name } } },
     borderPost: operation.borderPost, operator: operation.operator,
     assessment: operation.assessment ? { decision: operation.assessment.decision, currencyTotals: totals, createdAt: operation.assessment.createdAt.toISOString(), lines: operation.assessment.lines.map((line) => ({ ...line, amount: line.amount.toString() })) } : null,
     paymentStatus,
@@ -587,6 +670,7 @@ function serializeOperationListItem(operation: Prisma.BorderOperationGetPayload<
 
 function serializeOperationDetail(operation: Prisma.BorderOperationGetPayload<{ include: typeof fullOperationInclude }>) {
   const vehicle = operation.vehicle;
+  const vehicleSnapshot = safeJsonRecord(operation.vehicleSnapshot);
   return {
     ...serializeOperationListItem(operation as unknown as Prisma.BorderOperationGetPayload<{ include: typeof operationListInclude }>),
     vehicle: {
@@ -598,7 +682,7 @@ function serializeOperationDetail(operation: Prisma.BorderOperationGetPayload<{ 
       seatingCapacity: vehicle.seatingCapacity,
       vehicleUsage: vehicle.vehicleUsage,
       trailerConfiguration: vehicle.trailerConfiguration,
-      category: { id: vehicle.category.id, name: vehicle.category.name, active: vehicle.category.active, group: { name: vehicle.category.group.name, active: vehicle.category.group.active } },
+      category: { id: typeof vehicleSnapshot.categoryId === "string" ? vehicleSnapshot.categoryId : vehicle.category.id, name: typeof vehicleSnapshot.categoryName === "string" ? vehicleSnapshot.categoryName : vehicle.category.name, active: vehicle.category.active, group: { name: typeof vehicleSnapshot.groupName === "string" ? vehicleSnapshot.groupName : vehicle.category.group.name, active: vehicle.category.group.active } },
       operations: [],
     },
     vehicleSnapshot: operation.vehicleSnapshot,

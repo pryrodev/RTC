@@ -40,23 +40,35 @@ export async function getReportsApiAccess() {
 export async function getBorderOperatorApiAccess() {
   const session = await auth.api.getSession({ headers: await headers() });
   if (!session) return { denial: Response.json({ error: "Sign in to continue." }, { status: 401 }) };
-  const profile = await prisma.staffProfile.findUnique({ where: { userId: session.user.id }, select: { active: true, role: true } });
+  const credential = (await cookies()).get("rtc-device-credential")?.value;
+  const [profile, device] = await Promise.all([
+    prisma.staffProfile.findUnique({ where: { userId: session.user.id }, select: { active: true, role: true } }),
+    credential
+      ? prisma.device.findUnique({
+          where: { credentialHash: hashDeviceCredential(credential) },
+          select: {
+            id: true,
+            status: true,
+            borderPostId: true,
+            borderPost: {
+              select: {
+                id: true,
+                name: true,
+                active: true,
+                assignments: { where: { userId: session.user.id, active: true }, select: { id: true }, take: 1 },
+              },
+            },
+          },
+        })
+      : Promise.resolve(null),
+  ]);
   if (!profile?.active || profile.role !== StaffRole.BORDER_OPERATOR) {
     return { denial: Response.json({ error: "Active border operator access is required." }, { status: 403 }) };
   }
-  const credential = (await cookies()).get("rtc-device-credential")?.value;
   if (!credential) return { denial: Response.json({ error: "Activate an approved border device." }, { status: 403 }) };
-  const device = await prisma.device.findUnique({
-    where: { credentialHash: hashDeviceCredential(credential) },
-    select: { id: true, status: true, borderPostId: true, borderPost: { select: { id: true, name: true, active: true } } },
-  });
   if (!device || device.status !== DeviceStatus.APPROVED || !device.borderPostId || !device.borderPost?.active) {
     return { denial: Response.json({ error: "This device is not approved for an active border post." }, { status: 403 }) };
   }
-  const assignment = await prisma.borderAssignment.findUnique({
-    where: { userId_borderPostId: { userId: session.user.id, borderPostId: device.borderPostId } },
-    select: { active: true },
-  });
-  if (!assignment?.active) return { denial: Response.json({ error: "You are not assigned to this border post." }, { status: 403 }) };
+  if (device.borderPost.assignments.length === 0) return { denial: Response.json({ error: "You are not assigned to this border post." }, { status: 403 }) };
   return { actorUserId: session.user.id, borderPostId: device.borderPostId, deviceId: device.id };
 }

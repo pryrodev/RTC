@@ -19,6 +19,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react"
 
 interface DataGridPaginationProps {
+  layout?: "default" | "split"
   sizes?: number[]
   hideSizes?: boolean
   sizesInfo?: string
@@ -172,6 +173,45 @@ function DataGridPagination(props: DataGridPaginationProps): JSX.Element {
     pageCount,
     mergedProps.moreLimit ?? 5
   )
+
+  if (mergedProps.layout === "split") {
+    return (
+      <div
+        data-slot="data-grid-pagination"
+        className={cn(
+          "flex grow items-center justify-between gap-3 py-2.5",
+          mergedProps.className
+        )}
+      >
+        <div aria-live="polite" className="text-sm text-muted-foreground">
+          {isLoading ? mergedProps.infoSkeleton : paginationInfo}
+        </div>
+        <nav aria-label="Pages" className="flex shrink-0 items-center gap-1">
+          <Button
+            aria-label={mergedProps.previousPageLabel}
+            disabled={!table.getCanPreviousPage() || isLoading}
+            onClick={() => table.previousPage()}
+            size="icon-sm"
+            variant="outline"
+          >
+            <ChevronLeftIcon aria-hidden="true" />
+          </Button>
+          <span className="min-w-20 px-2 text-center text-sm text-muted-foreground">
+            {pageIndex + 1} / {pageCount}
+          </span>
+          <Button
+            aria-label={mergedProps.nextPageLabel}
+            disabled={!table.getCanNextPage() || isLoading}
+            onClick={() => table.nextPage()}
+            size="icon-sm"
+            variant="outline"
+          >
+            <ChevronRightIcon aria-hidden="true" />
+          </Button>
+        </nav>
+      </div>
+    )
+  }
 
   return (
     <div

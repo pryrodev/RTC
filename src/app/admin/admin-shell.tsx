@@ -8,7 +8,6 @@ import {
   FileCheck2,
   LayoutDashboard,
   MapPinned,
-  ScrollText,
   ShieldCheck,
   Users,
 } from "lucide-react";
@@ -44,7 +43,6 @@ const navigation: WorkspaceSidebarGroup[] = [
     items: [
       { label: "Payments & receipts", href: "/admin/payments", icon: Banknote, available: true },
       { label: "Reports & reconciliation", href: "/admin/reports", icon: ClipboardList, available: true },
-      { label: "Audit history", href: "/admin/audit-logs", icon: ScrollText, available: false, unavailableLabel: "Soon" },
     ],
   },
 ];
@@ -87,10 +85,10 @@ export default function AdminShell({ children, user, role }: AdminShellProps) {
   }
 
   return (
-    <div className="min-h-dvh bg-[#f4f7fa] text-slate-900">
+    <div className="min-h-dvh bg-white text-slate-900">
       <WorkspaceMobileSidebar
         brandSubtitle="Central administration"
-        drawerWidthClass="w-[min(18rem,85vw)]"
+        drawerWidthClass="w-[min(15rem,85vw)]"
         groups={roleNavigation}
         navigationLabel="Admin navigation"
         onOpenChange={setMobileOpen}
@@ -106,7 +104,7 @@ export default function AdminShell({ children, user, role }: AdminShellProps) {
           navigationLabel="Admin navigation"
           onNavigate={() => undefined}
           pathname={pathname}
-          widthClass="w-[272px]"
+          widthClass="w-[240px]"
         />
 
         <div className="flex min-w-0 flex-1 flex-col">
@@ -118,11 +116,11 @@ export default function AdminShell({ children, user, role }: AdminShellProps) {
             user={user}
           />
 
-          <main className="w-full flex-1 px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
-            <div className="mx-auto w-full max-w-[1500px]">{children}</div>
+          <main className="w-full flex-1 px-6 py-4">
+            <div className="w-full">{children}</div>
           </main>
 
-          <footer className="border-t border-slate-200/80 px-4 py-4 text-center text-[10px] text-slate-400 sm:px-6 lg:px-8">
+          <footer className="hidden border-t border-slate-200/80 px-6 py-4 text-center text-xs text-slate-400 sm:block">
             RTC staff system <span aria-hidden="true">·</span> Central administration
           </footer>
         </div>

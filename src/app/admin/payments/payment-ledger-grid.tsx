@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { Eye, Printer } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useTable } from "@tanstack/react-table";
@@ -12,6 +13,7 @@ import { DataGridColumnHeader } from "@/components/reui/data-grid/data-grid-colu
 import { DataGridPagination } from "@/components/reui/data-grid/data-grid-pagination";
 import { DataGridScrollArea } from "@/components/reui/data-grid/data-grid-scroll-area";
 import { DataGridTable } from "@/components/reui/data-grid/data-grid-table";
+import { prefetchAdminPaymentDetail } from "@/features/admin/payments/hooks/use-admin-payment-detail";
 import PaymentDetailSheet from "./payment-detail-sheet";
 
 export type PaymentLedgerRow = {
@@ -68,6 +70,8 @@ export default function PaymentLedgerGrid({
   initialSelectedPaymentId?: string;
 }) {
   const [selectedPaymentId, setSelectedPaymentId] = useState<string | null>(initialSelectedPaymentId || null);
+  const [selectedPaymentRow, setSelectedPaymentRow] = useState<PaymentLedgerRow | null>(() => rows.find((row) => row.id === initialSelectedPaymentId) ?? null);
+  const queryClient = useQueryClient();
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -158,7 +162,9 @@ export default function PaymentLedgerGrid({
         <div className="flex items-center justify-end gap-1">
           <Button
             aria-label={`View payment ${row.original.internalReference}`}
-            onClick={() => setSelectedPaymentId(row.original.id)}
+            onClick={() => { setSelectedPaymentRow(row.original); setSelectedPaymentId(row.original.id); }}
+            onFocus={() => { void prefetchAdminPaymentDetail(queryClient, row.original.id); }}
+            onPointerEnter={() => { void prefetchAdminPaymentDetail(queryClient, row.original.id); }}
             size="icon-sm"
             title="View payment"
             type="button"
@@ -184,7 +190,7 @@ export default function PaymentLedgerGrid({
       ),
       meta: { headerTitle: "Actions", headerClassName: "text-end [&>div]:justify-end", cellClassName: "text-end", skeleton: <span className="ml-auto block h-7 w-16" /> },
     },
-  ], []);
+  ], [queryClient]);
 
   const table = useTable({
     features: dataGridFeatures,
@@ -222,11 +228,12 @@ export default function PaymentLedgerGrid({
     <PaymentDetailSheet onOpenChange={(open) => {
       if (open) return;
       setSelectedPaymentId(null);
+      setSelectedPaymentRow(null);
       if (searchParams.has("paymentId")) {
         const next = new URLSearchParams(searchParams.toString());
         next.delete("paymentId");
         router.replace(`${pathname}${next.size ? `?${next.toString()}` : ""}`, { scroll: false });
       }
-    }} paymentId={selectedPaymentId} />
+    }} initialPayment={selectedPaymentRow} paymentId={selectedPaymentId} />
   </DataGrid>;
 }

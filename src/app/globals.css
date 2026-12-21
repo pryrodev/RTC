@@ -28,9 +28,9 @@
   --ring: #0f648c;
   --radius: 0.75rem;
   --font-sans: var(--font-exo), ui-sans-serif, system-ui, sans-serif;
-  --text-sm: 0.8125rem;
+  --text-sm: 0.875rem;
   --text-sm--line-height: 1.2rem;
-  --text-base: 0.9375rem;
+  --text-base: 1rem;
   --text-base--line-height: 1.4rem;
   --text-lg: 1rem;
   --text-lg--line-height: 1.5rem;
@@ -38,6 +38,32 @@
   --text-xl--line-height: 1.65rem;
   --text-2xl: 1.375rem;
   --text-2xl--line-height: 1.9rem;
+  /* Shared responsive control tokens; phone targets are larger by default. */
+  --control-font-size: 1rem;
+  --control-line-height: 1.5rem;
+  --control-gap: 0.5rem;
+  --field-height: 2.75rem;
+  --field-padding-inline: 0.75rem;
+  --field-padding-block: 0.5rem;
+  --textarea-min-height: 5rem;
+  --button-height-default: 2.75rem;
+  --button-height-xs: 2.5rem;
+  --button-height-sm: 2.75rem;
+  --button-height-lg: 3rem;
+  --button-height-icon: 2.75rem;
+  --button-height-icon-xs: 2.5rem;
+  --button-height-icon-sm: 2.75rem;
+  --button-height-icon-lg: 3rem;
+  --button-padding-default: 0.75rem;
+  --button-padding-xs: 0.5rem;
+  --button-padding-sm: 0.75rem;
+  --button-padding-lg: 0.75rem;
+  --button-icon-padding: 0.5rem;
+  --button-icon-size: 1rem;
+  --button-icon-size-xs: 0.75rem;
+  --button-icon-size-sm: 0.875rem;
+  --select-padding-end: 2rem;
+  --select-icon-inset: 0.625rem;
   --success: var(--color-emerald-500);
   --success-foreground: var(--color-emerald-900);
   --info: var(--color-violet-500);
@@ -97,17 +123,159 @@ textarea {
   font: inherit;
 }
 
-:is(button, [role="button"], [data-slot="button"]) {
-  font-size: 13px !important;
+[data-slot="button"] {
+  gap: var(--control-gap);
+  min-height: var(--button-height-default);
+  padding-inline: var(--button-padding-default);
+  font-size: var(--control-font-size);
+  line-height: var(--control-line-height);
+}
+
+[data-slot="button"][data-variant="link"] {
+  min-height: unset;
+  padding: 0;
+}
+
+[data-slot="button"]:has([data-icon="inline-start"]) {
+  padding-inline-start: var(--button-icon-padding);
+}
+
+[data-slot="button"]:has([data-icon="inline-end"]) {
+  padding-inline-end: var(--button-icon-padding);
+}
+
+[data-slot="button"][data-size="xs"] {
+  min-height: var(--button-height-xs);
+  padding-inline: var(--button-padding-xs);
+}
+
+[data-slot="button"][data-size="sm"] {
+  min-height: var(--button-height-sm);
+  padding-inline: var(--button-padding-sm);
+}
+
+[data-slot="button"][data-size="lg"] {
+  min-height: var(--button-height-lg);
+  padding-inline: var(--button-padding-lg);
+}
+
+[data-slot="button"][data-size^="icon"] {
+  width: var(--button-height-icon);
+  height: var(--button-height-icon);
+  min-height: var(--button-height-icon);
+  padding: 0;
+}
+
+[data-slot="button"][data-size="icon-xs"] {
+  width: var(--button-height-icon-xs);
+  height: var(--button-height-icon-xs);
+  min-height: var(--button-height-icon-xs);
+}
+
+[data-slot="button"][data-size="icon-sm"] {
+  width: var(--button-height-icon-sm);
+  height: var(--button-height-icon-sm);
+  min-height: var(--button-height-icon-sm);
+}
+
+[data-slot="button"][data-size="icon-lg"] {
+  width: var(--button-height-icon-lg);
+  height: var(--button-height-icon-lg);
+  min-height: var(--button-height-icon-lg);
+}
+
+[data-slot="button"] svg:not([class*="size-"]) {
+  width: var(--button-icon-size);
+  height: var(--button-icon-size);
+}
+
+[data-slot="button"][data-size="xs"] svg:not([class*="size-"]) {
+  width: var(--button-icon-size-xs);
+  height: var(--button-icon-size-xs);
+}
+
+[data-slot="button"][data-size="sm"] svg:not([class*="size-"]) {
+  width: var(--button-icon-size-sm);
+  height: var(--button-icon-size-sm);
+}
+
+[data-slot="input"],
+[data-slot="native-select"],
+[data-slot="select-trigger"] {
+  min-height: var(--field-height);
+  font-size: var(--control-font-size);
+}
+
+[data-slot="input"] {
+  height: var(--field-height);
+}
+
+[data-slot="input"],
+[data-slot="native-select"] {
+  padding-inline: var(--field-padding-inline);
+}
+
+[data-slot="input"] {
+  padding-block: var(--field-padding-block);
+}
+
+[data-slot="native-select"] {
+  height: var(--field-height);
+  padding-block: var(--field-padding-block);
+  padding-inline-end: var(--select-padding-end);
+}
+
+[data-slot="native-select-icon"] {
+  right: var(--select-icon-inset);
+  width: var(--button-icon-size);
+  height: var(--button-icon-size);
+}
+
+[data-slot="native-select"][data-size="sm"] {
+  min-height: var(--button-height-sm);
+  height: var(--button-height-sm);
+}
+
+[data-slot="select-trigger"] {
+  gap: var(--control-gap);
+  height: var(--field-height);
+  padding: var(--field-padding-block) var(--select-padding-end) var(--field-padding-block) var(--field-padding-inline);
+}
+
+[data-slot="select-trigger"][data-size="sm"] {
+  min-height: var(--button-height-sm);
+  height: var(--button-height-sm);
+}
+
+[data-slot="textarea"] {
+  min-height: var(--textarea-min-height);
+  padding: var(--field-padding-block) var(--field-padding-inline);
+  font-size: var(--control-font-size);
+}
+
+@media (min-width: 640px) {
+  :root {
+    --field-height: 2.25rem;
+    --field-padding-block: 0.25rem;
+    --button-height-default: 2rem;
+    --button-height-xs: 1.5rem;
+    --button-height-sm: 1.75rem;
+    --button-height-lg: 2.25rem;
+    --button-height-icon: 2rem;
+    --button-height-icon-xs: 1.5rem;
+    --button-height-icon-sm: 1.75rem;
+    --button-height-icon-lg: 2.25rem;
+    --button-padding-default: 0.625rem;
+    --button-padding-xs: 0.5rem;
+    --button-padding-sm: 0.625rem;
+    --button-padding-lg: 0.625rem;
+    --button-icon-padding: 0.5rem;
+    --select-padding-end: 1.75rem;
+  }
 }
 
 :is(button, a, [role="menuitem"], [role="option"], [role="tab"], [data-slot="command-item"]):has(> svg) {
   column-gap: 0.5rem;
-}
-
-:is(button, a, [role="menuitem"], [role="option"], [role="tab"], [data-slot="command-item"]):has(> svg + *) {
-  font-size: 13px;
-  line-height: 18px;
 }
 
 :is(button, a, [role="menuitem"], [role="option"], [role="tab"], [data-slot="command-item"]):has(> svg) > svg {

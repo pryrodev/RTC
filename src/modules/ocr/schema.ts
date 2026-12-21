@@ -16,6 +16,11 @@ export type OcrPlateCandidate = {
   receipt?: string;
 };
 
+export type OcrPlateRegion = {
+  confidence?: number;
+  boundingBox: { x: number; y: number; width: number; height: number };
+};
+
 export type OcrPlateResult = {
   provider: string;
   model: string;

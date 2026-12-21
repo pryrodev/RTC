@@ -7,14 +7,12 @@ export type ReceiptDocumentInput = {
   receiptNumber: string;
   issuedAt: string;
   paymentReference: string;
-  operationReference: string;
   vehiclePlate: string;
   borderPost: string;
   taxTypes: string;
   amount: string;
   currency: string;
   method: string;
-  confirmationCode: string;
   verificationUrl: string;
 };
 
@@ -30,13 +28,11 @@ export function PaymentReceiptDocument({ receipt }: { receipt: ReceiptDocumentIn
     ["Receipt number", receipt.receiptNumber],
     ["Verified payment date", formatReceiptDate(receipt.issuedAt)],
     ["Payment reference", receipt.paymentReference],
-    ["Operation reference", receipt.operationReference],
     ["Vehicle registration", receipt.vehiclePlate],
     ["Border post", receipt.borderPost],
     ["Tax type", receipt.taxTypes],
     ["Amount received", `${receipt.amount} ${receipt.currency}`],
     ["Payment method", receipt.method],
-    ["Provider confirmation", receipt.confirmationCode],
   ] as const;
 
   return <>
@@ -60,17 +56,33 @@ export function PaymentReceiptDocument({ receipt }: { receipt: ReceiptDocumentIn
       .rtc-receipt__qr svg{display:block;width:100%;height:100%}
       .rtc-receipt__actions{margin-top:22px}
       @media(max-width:600px){.rtc-receipt{margin:12px auto;padding:22px 18px}.rtc-receipt__fields{grid-template-columns:1fr}.rtc-receipt__field{padding:12px 0}}
-      @page{size:A4;margin:16mm}
+      @page{margin:0}
       @media(max-width:600px){.rtc-receipt__header{flex-direction:column;padding-top:4px}.rtc-receipt__kind{position:static;transform:none}}
-      @media print{.rtc-receipt{width:100%;max-width:none;margin:0;padding:0;border:0;border-radius:0;box-shadow:none;font-size:14pt;line-height:1.5}.rtc-receipt__brand{font-size:13pt}.rtc-receipt__brand img{width:88px;height:88px}.rtc-receipt__kind{font-size:10pt}.rtc-receipt__field{padding:16px 12px 14px 0;break-inside:avoid}.rtc-receipt__field dt{font-size:10pt}.rtc-receipt__field dd{margin-top:5px;font-size:13pt}.rtc-receipt__subtitle{font-size:12pt}.rtc-receipt__title{margin-top:22px;font-size:22pt}.rtc-receipt__verification{break-inside:avoid}.rtc-receipt__verification-title{font-size:12pt}.rtc-receipt__verification-hint{font-size:10pt}.rtc-receipt__qr{width:192px}.rtc-receipt__actions{display:none}}
+      @media print{
+        html,body{width:auto;margin:0!important;padding:0!important;background:#fff}
+        .rtc-receipt{box-sizing:border-box;width:48mm;max-width:48mm;margin:0 auto;padding:0;border:0;border-radius:0;box-shadow:none;color:#000;font-size:11pt;line-height:1.35;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+        .rtc-receipt__header{flex-direction:column;gap:2mm;padding:0 0 3mm}
+        .rtc-receipt__brand{gap:2mm;font-size:8pt;letter-spacing:.04em}
+        .rtc-receipt__brand img{width:17mm;height:17mm}
+        .rtc-receipt__kind{position:static;transform:none;font-size:8pt;letter-spacing:.08em}
+        .rtc-receipt__title{margin:4mm 0 1mm;font-size:15pt;line-height:1.2;letter-spacing:0}
+        .rtc-receipt__subtitle{font-size:9pt}
+        .rtc-receipt__fields{grid-template-columns:1fr;margin-top:3mm}
+        .rtc-receipt__field{padding:2mm 0;border-bottom:1px solid #cbd5e1;break-inside:avoid}
+        .rtc-receipt__field dt{font-size:8.5pt;letter-spacing:.04em}
+        .rtc-receipt__field dd{margin:1mm 0 0;font-family:inherit;font-size:9pt!important;font-style:normal;font-weight:600;line-height:1.2!important;letter-spacing:normal;text-transform:none;white-space:nowrap}
+        .rtc-receipt__verification{gap:2.5mm;margin-top:4mm;padding:3mm 0 0;break-inside:avoid}
+        .rtc-receipt__verification-title{font-size:10.5pt}
+        .rtc-receipt__verification-hint{font-size:8.5pt;line-height:1.3}
+        .rtc-receipt__qr{width:32mm;padding:1mm;border:0}
+        .rtc-receipt__actions{display:none}
+      }
     `}</style>
     <main className="rtc-receipt">
       <header className="rtc-receipt__header">
         <div className="rtc-receipt__brand"><Image alt="RTC" height={88} priority src="/icons/rtc-512.png" width={88} /><span>BORDER VEHICLE TAX COLLECTION</span></div>
         <span className="rtc-receipt__kind">Payment receipt</span>
       </header>
-      <h1 className="rtc-receipt__title">Payment received</h1>
-      <p className="rtc-receipt__subtitle">A record of the provider-verified payment.</p>
       <dl className="rtc-receipt__fields">{fields.map(([label, value]) => <div className="rtc-receipt__field" key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
       <section aria-label="Receipt verification" className="rtc-receipt__verification">
         <div className="rtc-receipt__verification-copy"><p className="rtc-receipt__verification-title">Verify this receipt</p><p className="rtc-receipt__verification-hint">Scan the code to check the payment status against RTC records.</p></div>
