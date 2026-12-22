@@ -16,6 +16,14 @@ const driverRecordSchema = z.object({
   issuingState: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/).optional(),
   issuingAuthority: z.string().trim().max(120).optional(),
   issuingCountry: country,
+  importDescription: z.string().trim().min(1).max(500),
+  goodsCategory: z.string().trim().min(1).max(120),
+  importQuantity: z.string().trim().min(1).max(80),
+  grossWeight: z.string().trim().min(1).max(40),
+  countryOfOrigin: country,
+  countryOfDispatch: country,
+  importerName: z.string().trim().min(1).max(160),
+  importerTin: z.string().trim().min(1).max(64),
   signatureStrokes: z.array(signatureStrokeSchema).min(1).max(100),
 }).superRefine((value, context) => {
   if (value.documentType === "NATIONAL_ID") {

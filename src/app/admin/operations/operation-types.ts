@@ -57,6 +57,14 @@ export type OperationDetail = OperationListRow & {
     issuingState?: string;
     issuingAuthority?: string;
     issuingCountry: string;
+    importDescription: string;
+    goodsCategory: string;
+    importQuantity: string;
+    grossWeight: string;
+    countryOfOrigin: string;
+    countryOfDispatch: string;
+    importerName: string;
+    importerTin: string;
     signatureStrokes: Array<{ points: Array<[number, number, number]>; color?: string }>;
   } | null;
   vehicleSnapshot: Record<string, unknown> | null;

@@ -21,6 +21,14 @@ export type DriverMovementRecord = {
   issuingState?: string;
   issuingAuthority?: string;
   issuingCountry: string;
+  importDescription: string;
+  goodsCategory: string;
+  importQuantity: string;
+  grossWeight: string;
+  countryOfOrigin: string;
+  countryOfDispatch: string;
+  importerName: string;
+  importerTin: string;
   signatureStrokes: SignaturePadStroke[];
 };
 
@@ -39,7 +47,7 @@ export function DriverMovementDialog({ open, direction, editing, busy, readOnly,
   const cameraInput = useRef<HTMLInputElement>(null);
   const galleryInput = useRef<HTMLInputElement>(null);
   const scanController = useRef<AbortController | null>(null);
-  const [step, setStep] = useState<1 | 2>(1);
+  const [step, setStep] = useState<1 | 2 | 3>(1);
   const [documentType, setDocumentType] = useState<DriverMovementRecord["documentType"]>("NATIONAL_ID");
   const [fullName, setFullName] = useState("");
   const [documentNumber, setDocumentNumber] = useState("");
@@ -50,6 +58,14 @@ export function DriverMovementDialog({ open, direction, editing, busy, readOnly,
   const [issuingState, setIssuingState] = useState("");
   const [issuingAuthority, setIssuingAuthority] = useState("");
   const [issuingCountry, setIssuingCountry] = useState("");
+  const [importDescription, setImportDescription] = useState("");
+  const [goodsCategory, setGoodsCategory] = useState("");
+  const [importQuantity, setImportQuantity] = useState("");
+  const [grossWeight, setGrossWeight] = useState("");
+  const [countryOfOrigin, setCountryOfOrigin] = useState("");
+  const [countryOfDispatch, setCountryOfDispatch] = useState("");
+  const [importerName, setImporterName] = useState("");
+  const [importerTin, setImporterTin] = useState("");
   const [signatureStrokes, setSignatureStrokes] = useState<SignaturePadStroke[]>([]);
   const [scanning, setScanning] = useState(false);
   const [error, setError] = useState("");
@@ -58,7 +74,7 @@ export function DriverMovementDialog({ open, direction, editing, busy, readOnly,
   function clearForm() {
     scanController.current?.abort();
     scanController.current = null;
-    setStep(1); setDocumentType("NATIONAL_ID"); setFullName(""); setDocumentNumber(""); setDateOfBirth(""); setPlaceOfIssue(""); setSex(""); setNationality(""); setIssuingState(""); setIssuingAuthority(""); setIssuingCountry(""); setSignatureStrokes([]); setScanning(false); setError(""); setScanComplete(false);
+    setStep(1); setDocumentType("NATIONAL_ID"); setFullName(""); setDocumentNumber(""); setDateOfBirth(""); setPlaceOfIssue(""); setSex(""); setNationality(""); setIssuingState(""); setIssuingAuthority(""); setIssuingCountry(""); setImportDescription(""); setGoodsCategory(""); setImportQuantity(""); setGrossWeight(""); setCountryOfOrigin(""); setCountryOfDispatch(""); setImporterName(""); setImporterTin(""); setSignatureStrokes([]); setScanning(false); setError(""); setScanComplete(false);
   }
 
   async function scanDocument(file: File) {
@@ -102,8 +118,8 @@ export function DriverMovementDialog({ open, direction, editing, busy, readOnly,
   }
 
   function confirm() {
-    if (!fullName.trim() || !documentNumber.trim() || !issuingCountry || signatureStrokes.length === 0) return;
-    onConfirm({ fullName: fullName.trim(), documentType, documentNumber: documentNumber.trim().toUpperCase(), ...(dateOfBirth ? { dateOfBirth } : {}), ...(placeOfIssue.trim() ? { placeOfIssue: placeOfIssue.trim() } : {}), ...(sex ? { sex } : {}), ...(nationality.trim() ? { nationality: nationality.trim().toUpperCase() } : {}), ...(issuingState.trim() ? { issuingState: issuingState.trim().toUpperCase() } : {}), ...(issuingAuthority.trim() ? { issuingAuthority: issuingAuthority.trim() } : {}), issuingCountry, signatureStrokes });
+    if (!fullName.trim() || !documentNumber.trim() || !issuingCountry || !importDescription.trim() || !goodsCategory.trim() || !importQuantity.trim() || !grossWeight.trim() || !countryOfOrigin || !countryOfDispatch || !importerName.trim() || !importerTin.trim() || signatureStrokes.length === 0) return;
+    onConfirm({ fullName: fullName.trim(), documentType, documentNumber: documentNumber.trim().toUpperCase(), ...(dateOfBirth ? { dateOfBirth } : {}), ...(placeOfIssue.trim() ? { placeOfIssue: placeOfIssue.trim() } : {}), ...(sex ? { sex } : {}), ...(nationality.trim() ? { nationality: nationality.trim().toUpperCase() } : {}), ...(issuingState.trim() ? { issuingState: issuingState.trim().toUpperCase() } : {}), ...(issuingAuthority.trim() ? { issuingAuthority: issuingAuthority.trim() } : {}), issuingCountry, importDescription: importDescription.trim(), goodsCategory: goodsCategory.trim(), importQuantity: importQuantity.trim(), grossWeight: grossWeight.trim(), countryOfOrigin, countryOfDispatch, importerName: importerName.trim(), importerTin: importerTin.trim(), signatureStrokes });
   }
 
   const detailsReady = fullName.trim().length >= 2 && documentNumber.trim().length >= 3 && Boolean(issuingCountry)
@@ -114,8 +130,8 @@ export function DriverMovementDialog({ open, direction, editing, busy, readOnly,
     <Dialog onOpenChange={(next) => { onOpenChange(next); if (!next) clearForm(); }} open={open}>
       <DialogContent className="max-h-[min(92dvh,48rem)] overflow-y-auto sm:max-w-xl">
         <DialogHeader>
-          <DialogTitle>{readOnly ? "Movement recorded" : editing && step === 1 ? "Update movement details" : step === 1 ? "Driver details" : "Driver signature"}</DialogTitle>
-          <DialogDescription>{readOnly ? "This movement can’t be changed because the border fee has already been calculated." : editing && step === 1 ? `Step 1 of 2 · Rescan and review the driver's details for this ${direction === "ENTRY" ? "entry" : "exit"}.` : step === 1 ? `Step 1 of 2 · Scan the driver's document, then review the extracted details for this ${direction === "ENTRY" ? "entry" : "exit"}.` : "Step 2 of 2 · Ask the driver to sign, then record the movement."}</DialogDescription>
+          <DialogTitle>{readOnly ? "Movement recorded" : editing && step === 1 ? "Update movement details" : step === 1 ? "Driver details" : step === 2 ? "Import details" : "Driver signature"}</DialogTitle>
+          <DialogDescription>{readOnly ? "This movement can’t be changed because the border fee has already been calculated." : editing && step === 1 ? `Step 1 of 3 · Rescan and review the driver's details for this ${direction === "ENTRY" ? "entry" : "exit"}.` : step === 1 ? `Step 1 of 3 · Scan the driver's document, then review the extracted details for this ${direction === "ENTRY" ? "entry" : "exit"}.` : step === 2 ? "Step 2 of 3 · Record the goods being imported. These details do not calculate tax." : "Step 3 of 3 · Ask the driver to sign, then record the movement."}</DialogDescription>
         </DialogHeader>
 
         {readOnly ? (
@@ -146,6 +162,17 @@ export function DriverMovementDialog({ open, direction, editing, busy, readOnly,
             </div>
             {error ? <p className="rounded-md border border-amber-500/30 bg-amber-500/5 p-3 text-sm text-foreground" role="status">{error}</p> : null}
           </div>
+        ) : step === 2 ? (
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="flex flex-col gap-1.5 sm:col-span-2"><Label htmlFor="import-description">Cargo description</Label><Input autoComplete="off" id="import-description" maxLength={500} onChange={(event) => setImportDescription(event.target.value)} placeholder="What goods are being transported?" value={importDescription} /></div>
+            <div className="flex flex-col gap-1.5"><Label htmlFor="goods-category">Goods category</Label><Input autoComplete="off" id="goods-category" maxLength={120} onChange={(event) => setGoodsCategory(event.target.value)} placeholder="For example, electronics or food" value={goodsCategory} /></div>
+            <div className="flex flex-col gap-1.5"><Label htmlFor="import-quantity">Quantity</Label><Input autoComplete="off" id="import-quantity" maxLength={80} onChange={(event) => setImportQuantity(event.target.value)} placeholder="Number of packages/items" value={importQuantity} /></div>
+            <div className="flex flex-col gap-1.5"><Label htmlFor="gross-weight">Gross weight</Label><Input autoComplete="off" id="gross-weight" maxLength={40} onChange={(event) => setGrossWeight(event.target.value)} placeholder="Include unit, e.g. 120 kg" value={grossWeight} /></div>
+            <div className="flex flex-col gap-1.5"><Label htmlFor="importer-name">Importer name</Label><Input autoComplete="off" id="importer-name" maxLength={160} onChange={(event) => setImporterName(event.target.value)} value={importerName} /></div>
+            <div className="flex flex-col gap-1.5"><Label htmlFor="importer-tin">Importer TIN</Label><Input autoComplete="off" id="importer-tin" maxLength={64} onChange={(event) => setImporterTin(event.target.value)} value={importerTin} /></div>
+            <CountrySelect id="country-of-origin" label="Country of origin" onValueChange={setCountryOfOrigin} value={countryOfOrigin} />
+            <CountrySelect id="country-of-dispatch" label="Country of dispatch" onValueChange={setCountryOfDispatch} value={countryOfDispatch} />
+          </div>
         ) : (
           <div className="flex flex-col gap-3">
             <Label>Driver signature</Label>
@@ -160,8 +187,8 @@ export function DriverMovementDialog({ open, direction, editing, busy, readOnly,
         )}
 
         <DialogFooter className="flex-col-reverse gap-2 sm:flex-row sm:justify-between">
-          {readOnly ? <Button disabled={busy} onClick={() => onOpenChange(false)} type="button" variant="outline"><ArrowLeft />Back</Button> : step === 1 ? <Button disabled={busy || scanning} onClick={() => onOpenChange(false)} type="button" variant="outline">Cancel</Button> : <Button disabled={busy} onClick={() => setStep(1)} type="button" variant="outline"><ArrowLeft />Back</Button>}
-          {readOnly ? null : step === 1 ? <Button disabled={!detailsReady || busy || scanning} onClick={() => { setError(""); setStep(2); }} type="button">Continue<ArrowRight /></Button> : <Button disabled={!signatureReady || busy} onClick={confirm} type="button">{busy ? <LoaderCircle className="animate-spin" /> : <ArrowRight />}{busy ? editing ? "Saving movement…" : "Recording movement…" : editing ? "Save movement" : `Record ${direction === "ENTRY" ? "entry" : "exit"}`}</Button>}
+          {readOnly ? <Button disabled={busy} onClick={() => onOpenChange(false)} type="button" variant="outline"><ArrowLeft />Back</Button> : step === 1 ? <Button disabled={busy || scanning} onClick={() => onOpenChange(false)} type="button" variant="outline">Cancel</Button> : <Button disabled={busy} onClick={() => setStep(step === 3 ? 2 : 1)} type="button" variant="outline"><ArrowLeft />Back</Button>}
+          {readOnly ? null : step === 1 ? <Button disabled={!detailsReady || busy || scanning} onClick={() => { setError(""); setStep(2); }} type="button">Continue<ArrowRight /></Button> : step === 2 ? <Button disabled={!importDescription.trim() || !goodsCategory.trim() || !importQuantity.trim() || !grossWeight.trim() || !countryOfOrigin || !countryOfDispatch || !importerName.trim() || !importerTin.trim() || busy} onClick={() => setStep(3)} type="button">Continue<ArrowRight /></Button> : <Button disabled={!signatureReady || busy} onClick={confirm} type="button">{busy ? <LoaderCircle className="animate-spin" /> : <ArrowRight />}{busy ? editing ? "Saving movement…" : "Recording movement…" : editing ? "Save movement" : `Record ${direction === "ENTRY" ? "entry" : "exit"}`}</Button>}
         </DialogFooter>
       </DialogContent>
     </Dialog>

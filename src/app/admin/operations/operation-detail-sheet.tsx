@@ -109,6 +109,19 @@ export function OperationDetailSheet({ selected, onOpenChange }: {
           {detailQuery.data.driverRecord.signatureStrokes.length ? <div className="mt-4 rounded-md border border-border bg-muted/30 p-3"><SignaturePadPreview className="max-h-24 text-foreground" strokes={detailQuery.data.driverRecord.signatureStrokes} /></div> : null}
         </Section> : null}
 
+        {detailQuery.data?.driverRecord ? <Section title="Cargo and importer">
+          <div className="grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-3">
+            <Fact label="Cargo description" value={detailQuery.data.driverRecord.importDescription} />
+            <Fact label="Goods category" value={detailQuery.data.driverRecord.goodsCategory} />
+            <Fact label="Quantity" value={detailQuery.data.driverRecord.importQuantity} />
+            <Fact label="Gross weight" value={detailQuery.data.driverRecord.grossWeight} />
+            <Fact label="Country of origin" value={detailQuery.data.driverRecord.countryOfOrigin} />
+            <Fact label="Country of dispatch" value={detailQuery.data.driverRecord.countryOfDispatch} />
+            <Fact label="Importer name" value={detailQuery.data.driverRecord.importerName} />
+            <Fact label="Importer TIN" value={<span className="font-mono">{detailQuery.data.driverRecord.importerTin}</span>} />
+          </div>
+        </Section> : null}
+
         <Section title="Assessment and payment">
           {operation.assessment ? <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
