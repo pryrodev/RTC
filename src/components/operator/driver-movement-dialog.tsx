@@ -10,7 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { CountrySelect } from "@/components/operator/country-select";
 import { SignaturePad, SignaturePadArea, SignaturePadClear, SignaturePadControls, SignaturePadPlaceholder, SignaturePadUndo, type SignaturePadStroke } from "@/components/reui/signature-pad";
 import { lookupRecordedDriver, type RecordedDriver } from "@/features/operator/drivers/api";
-import { useVehicleDrivers } from "@/features/operator/drivers/hooks/use-vehicle-drivers";
+import { scanDocumentInBrowser } from "@/modules/ocr/document-browser";
 
 export type DriverMovementRecord = {
   fullName: string;
@@ -40,13 +40,12 @@ type Props = {
   editing: boolean;
   busy: boolean;
   readOnly: boolean;
-  vehicleId: string | null;
   onDirectionChange: (direction: "ENTRY" | "EXIT") => void;
   onOpenChange: (open: boolean) => void;
   onConfirm: (record: DriverMovementRecord) => void;
 };
 
-export function DriverMovementDialog({ open, direction, editing, busy, readOnly, vehicleId, onDirectionChange, onOpenChange, onConfirm }: Props) {
+export function DriverMovementDialog({ open, direction, editing, busy, readOnly, onDirectionChange, onOpenChange, onConfirm }: Props) {
   const cameraInput = useRef<HTMLInputElement>(null);
   const galleryInput = useRef<HTMLInputElement>(null);
   const scanController = useRef<AbortController | null>(null);
@@ -71,15 +70,14 @@ export function DriverMovementDialog({ open, direction, editing, busy, readOnly,
   const [importerTin, setImporterTin] = useState("");
   const [signatureStrokes, setSignatureStrokes] = useState<SignaturePadStroke[]>([]);
   const [scanning, setScanning] = useState(false);
+  const [scanStatus, setScanStatus] = useState("");
   const [error, setError] = useState("");
   const [scanComplete, setScanComplete] = useState(false);
   const [savedDriver, setSavedDriver] = useState<RecordedDriver | null>(null);
   const [savedDriverState, setSavedDriverState] = useState<"idle" | "checking" | "found" | "not-found" | "error">("idle");
-  const [selectingFingerprint, setSelectingFingerprint] = useState("");
-  const vehicleDriversQuery = useVehicleDrivers(vehicleId, open && !readOnly);
-
+  const [needsSavedLookup, setNeedsSavedLookup] = useState(false);
   useEffect(() => {
-    if (!open || !scanComplete || documentNumber.trim().length < 3 || !issuingCountry) return;
+    if (!open || !scanComplete || !needsSavedLookup || documentNumber.trim().length < 3 || !issuingCountry) return;
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
       setSavedDriverState("checking");
@@ -89,83 +87,45 @@ export function DriverMovementDialog({ open, direction, editing, busy, readOnly,
           if (driver) {
             setSavedDriver(driver);
             setSavedDriverState("found");
-            setFullName(driver.identity.fullName);
-            setDocumentNumber(driver.identity.documentNumber);
-            setDateOfBirth(driver.identity.dateOfBirth ?? "");
-            setPlaceOfIssue(driver.identity.placeOfIssue ?? "");
-            setSex(driver.identity.sex ?? "");
-            setNationality(driver.identity.nationality ?? "");
-            setIssuingState(driver.identity.issuingState ?? "");
-            setIssuingAuthority(driver.identity.issuingAuthority ?? "");
-            setIssuingCountry(driver.identity.issuingCountry);
+            setFullName((current) => current.trim() ? current : driver.identity.fullName);
+            setDocumentNumber((current) => current.trim() ? current : driver.identity.documentNumber);
+            setDateOfBirth((current) => current || driver.identity.dateOfBirth || "");
+            setPlaceOfIssue((current) => current.trim() ? current : driver.identity.placeOfIssue ?? "");
+            setSex((current) => current || driver.identity.sex || "");
+            setNationality((current) => current.trim() ? current : driver.identity.nationality ?? "");
+            setIssuingState((current) => current.trim() ? current : driver.identity.issuingState ?? "");
+            setIssuingAuthority((current) => current.trim() ? current : driver.identity.issuingAuthority ?? "");
+            setIssuingCountry((current) => current || driver.identity.issuingCountry);
           } else {
             setSavedDriver(null);
             setSavedDriverState("not-found");
           }
+          setNeedsSavedLookup(false);
         })
         .catch(() => {
-          if (!controller.signal.aborted) setSavedDriverState("error");
+          if (!controller.signal.aborted) { setSavedDriverState("error"); setNeedsSavedLookup(false); }
         });
     }, 350);
     return () => { window.clearTimeout(timer); controller.abort(); };
-  }, [documentNumber, documentType, issuingCountry, open, scanComplete]);
+  }, [documentNumber, documentType, issuingCountry, needsSavedLookup, open, scanComplete]);
 
   function clearForm() {
     scanController.current?.abort();
     scanController.current = null;
-    setStep(1); setDocumentType("NATIONAL_ID"); setFullName(""); setDocumentNumber(""); setDateOfBirth(""); setPlaceOfIssue(""); setSex(""); setNationality(""); setIssuingState(""); setIssuingAuthority(""); setIssuingCountry(""); setImportDescription(""); setGoodsCategory(""); setImportQuantity(""); setGrossWeight(""); setCountryOfOrigin(""); setCountryOfDispatch(""); setImporterName(""); setImporterTin(""); setSignatureStrokes([]); setScanning(false); setError(""); setScanComplete(false); setSavedDriver(null); setSavedDriverState("idle"); setSelectingFingerprint("");
-  }
-
-  async function selectSavedDriver(fingerprint: string) {
-    setError("");
-    setSelectingFingerprint(fingerprint);
-    try {
-      const { driver } = await lookupRecordedDriver({ lookupBy: "fingerprint", fingerprint });
-      if (!driver) {
-        setError("This saved driver record is no longer available. Scan the document to continue.");
-        return;
-      }
-      setSavedDriver(driver);
-      setSavedDriverState("found");
-      setDocumentType(driver.identity.documentType);
-      setFullName(driver.identity.fullName);
-      setDocumentNumber(driver.identity.documentNumber);
-      setDateOfBirth(driver.identity.dateOfBirth ?? "");
-      setPlaceOfIssue(driver.identity.placeOfIssue ?? "");
-      setSex(driver.identity.sex ?? "");
-      setNationality(driver.identity.nationality ?? "");
-      setIssuingState(driver.identity.issuingState ?? "");
-      setIssuingAuthority(driver.identity.issuingAuthority ?? "");
-      setIssuingCountry(driver.identity.issuingCountry);
-      setScanComplete(false);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Saved driver details could not be loaded.");
-    } finally {
-      setSelectingFingerprint("");
-    }
+    setStep(1); setDocumentType("NATIONAL_ID"); setFullName(""); setDocumentNumber(""); setDateOfBirth(""); setPlaceOfIssue(""); setSex(""); setNationality(""); setIssuingState(""); setIssuingAuthority(""); setIssuingCountry(""); setImportDescription(""); setGoodsCategory(""); setImportQuantity(""); setGrossWeight(""); setCountryOfOrigin(""); setCountryOfDispatch(""); setImporterName(""); setImporterTin(""); setSignatureStrokes([]); setScanning(false); setScanStatus(""); setError(""); setScanComplete(false); setSavedDriver(null); setSavedDriverState("idle"); setNeedsSavedLookup(false);
   }
 
   async function scanDocument(file: File) {
-    setError(""); setScanning(true); setScanComplete(false); setSavedDriver(null); setSavedDriverState("idle");
+    setError(""); setScanning(true); setScanStatus("Preparing scanner on this device…"); setScanComplete(false); setSavedDriver(null); setSavedDriverState("idle"); setNeedsSavedLookup(false);
     const controller = new AbortController();
     scanController.current = controller;
     try {
-      const form = new FormData();
-      form.set("documentType", documentType);
-      form.set("image", file);
-      const response = await fetch("/api/operator/ocr/document", { method: "POST", body: form, cache: "no-store", signal: controller.signal });
-      const body = await response.text();
-      let result: { fullName?: unknown; documentNumber?: unknown; dateOfBirth?: unknown; placeOfIssue?: unknown; sex?: unknown; nationality?: unknown; issuingState?: unknown; issuingAuthority?: unknown; error?: unknown };
-      try {
-        const parsed: unknown = JSON.parse(body);
-        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("Invalid response shape.");
-        result = parsed as typeof result;
-      } catch {
-        throw new Error(response.ok
-          ? "Document scan returned an unreadable response. Enter the details manually or try again."
-          : `Document scanning is unavailable (HTTP ${response.status}). Enter the details manually or try again.`);
-      }
-      if (!response.ok) throw new Error(typeof result.error === "string" ? result.error : "Document scan could not be completed.");
+      const result = await scanDocumentInBrowser(file, documentType, (stage) => {
+        setScanStatus(stage === "loading-paddle" ? "Preparing scanner on this device…"
+          : stage === "paddle" ? "Scanning document…"
+            : stage === "focused-crops" ? "Checking focused text areas…"
+              : "Trying a second text reader…");
+      }, controller.signal);
       if (typeof result.fullName === "string" && result.fullName) setFullName(result.fullName);
       if (typeof result.documentNumber === "string" && result.documentNumber) setDocumentNumber(result.documentNumber);
       if (typeof result.dateOfBirth === "string" && result.dateOfBirth) setDateOfBirth(result.dateOfBirth);
@@ -174,12 +134,14 @@ export function DriverMovementDialog({ open, direction, editing, busy, readOnly,
       if (typeof result.nationality === "string" && result.nationality) setNationality(result.nationality);
       if (typeof result.issuingState === "string" && result.issuingState) setIssuingState(result.issuingState);
       if (typeof result.issuingAuthority === "string" && result.issuingAuthority) setIssuingAuthority(result.issuingAuthority);
+      if (typeof result.issuingCountry === "string" && result.issuingCountry) setIssuingCountry(result.issuingCountry);
+      setNeedsSavedLookup(!result.fullName || !result.documentNumber || !result.dateOfBirth || !result.placeOfIssue || !result.sex || !(result.issuingCountry || issuingCountry));
       setScanComplete(true);
       if (!result.fullName && !result.documentNumber && !result.dateOfBirth && !result.placeOfIssue && !result.sex && !result.nationality && !result.issuingState && !result.issuingAuthority) setError("No fields were read clearly. Enter them from the document or try a clearer photo.");
     } catch (cause) {
-      if (!(cause instanceof DOMException && cause.name === "AbortError")) setError(cause instanceof Error ? cause.message : "Document scan could not be completed.");
+      if (!(cause instanceof DOMException && cause.name === "AbortError")) setError("Document scanning could not finish on this device. Enter the details manually or try a clearer photo.");
     } finally {
-      if (scanController.current === controller) { scanController.current = null; setScanning(false); }
+      if (scanController.current === controller) { scanController.current = null; setScanning(false); setScanStatus(""); }
       if (cameraInput.current) cameraInput.current.value = "";
       if (galleryInput.current) galleryInput.current.value = "";
     }
@@ -207,14 +169,6 @@ export function DriverMovementDialog({ open, direction, editing, busy, readOnly,
         ) : step === 1 ? (
           <div className="flex flex-col gap-4">
             <div className="flex flex-col gap-1.5"><Label htmlFor="operation-movement">Movement</Label><Select disabled={busy || scanning} items={[{ value: "ENTRY", label: "Entry" }, { value: "EXIT", label: "Exit" }]} onValueChange={(value) => onDirectionChange(value === "EXIT" ? "EXIT" : "ENTRY")} value={direction}><SelectTrigger className="w-full" id="operation-movement"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="ENTRY">Entry</SelectItem><SelectItem value="EXIT">Exit</SelectItem></SelectContent></Select></div>
-            {vehicleId ? <div className="flex flex-col gap-1.5">
-              <Label htmlFor="known-vehicle-driver">Previously recorded for this vehicle</Label>
-              <Select disabled={busy || scanning || Boolean(selectingFingerprint) || vehicleDriversQuery.isPending || !vehicleDriversQuery.data?.drivers.length} onValueChange={(value) => { if (value) void selectSavedDriver(value); }} value={vehicleDriversQuery.data?.drivers.some((driver) => driver.fingerprint === savedDriver?.fingerprint) ? savedDriver?.fingerprint ?? "" : ""}>
-                <SelectTrigger className="w-full" id="known-vehicle-driver"><SelectValue placeholder={vehicleDriversQuery.isPending ? "Loading previous drivers…" : "Choose a saved driver or scan a document"} /></SelectTrigger>
-                <SelectContent>{vehicleDriversQuery.data?.drivers.map((driver) => <SelectItem key={driver.fingerprint} value={driver.fingerprint}>{driver.fullName} · {driver.documentType === "NATIONAL_ID" ? "ID" : "Passport"} {driver.maskedDocumentNumber} · {driver.issuingCountry}</SelectItem>)}</SelectContent>
-              </Select>
-              {vehicleDriversQuery.isError ? <p className="text-xs text-muted-foreground">Previous drivers could not be loaded. You can still scan the document.</p> : null}
-            </div> : null}
             <div className="flex flex-col gap-1.5"><Label htmlFor="driver-document-type">Driver document</Label><Select disabled={busy || scanning} items={[{ value: "NATIONAL_ID", label: "National ID" }, { value: "PASSPORT", label: "Passport" }]} onValueChange={(value) => { setDocumentType(value === "PASSPORT" ? "PASSPORT" : "NATIONAL_ID"); setFullName(""); setDocumentNumber(""); setDateOfBirth(""); setPlaceOfIssue(""); setSex(""); setNationality(""); setIssuingState(""); setIssuingAuthority(""); setSavedDriver(null); setSavedDriverState("idle"); setScanComplete(false); }} value={documentType}><SelectTrigger className="w-full" id="driver-document-type"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="NATIONAL_ID">National ID</SelectItem><SelectItem value="PASSPORT">Passport</SelectItem></SelectContent></Select></div>
             <div className="flex flex-wrap gap-2">
               <input accept="image/jpeg,image/png,image/webp" capture="environment" className="sr-only" onChange={(event) => { const file = event.currentTarget.files?.[0]; if (file) void scanDocument(file); }} ref={cameraInput} type="file" />
@@ -222,7 +176,7 @@ export function DriverMovementDialog({ open, direction, editing, busy, readOnly,
               <Button disabled={busy || scanning} onClick={() => cameraInput.current?.click()} type="button" variant="outline">{scanning ? <LoaderCircle className="animate-spin" /> : <Camera />}Scan document</Button>
               <Button disabled={busy || scanning} onClick={() => galleryInput.current?.click()} type="button" variant="outline"><FileImage />Choose photo</Button>
             </div>
-            {scanning ? <p className="text-sm text-muted-foreground" role="status">Scanning document…</p> : scanComplete ? <p className="text-xs text-muted-foreground">Check and correct every field. The document photo is discarded after scanning.</p> : <p className="text-xs text-muted-foreground">Fill most of the frame with the document. Keep every edge visible and avoid glare.</p>}
+            {scanning ? <p className="text-sm text-muted-foreground" role="status">{scanStatus}</p> : scanComplete ? <p className="text-xs text-muted-foreground">Check and correct every field. The document photo is discarded after scanning.</p> : <p className="text-xs text-muted-foreground">Fill most of the frame with the document. Keep every edge visible and avoid glare.</p>}
             {savedDriverState === "checking" ? <p className="text-xs text-muted-foreground" role="status">Checking saved driver records…</p> : savedDriverState === "found" && savedDriver ? <p className="rounded-md border border-primary/20 bg-primary/5 px-3 py-2 text-xs text-foreground" role="status">Saved details loaded for {savedDriver.identity.fullName}. Check them against the document before continuing.</p> : savedDriverState === "error" ? <p className="text-xs text-muted-foreground" role="status">Saved driver lookup is unavailable. Continue by reviewing the scanned details.</p> : null}
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="flex flex-col gap-1.5 sm:col-span-2"><Label htmlFor="driver-full-name">Full name</Label><Input autoComplete="off" id="driver-full-name" maxLength={160} onChange={(event) => setFullName(event.target.value)} placeholder="Enter the name shown on the document" value={fullName} /></div>
@@ -244,7 +198,7 @@ export function DriverMovementDialog({ open, direction, editing, busy, readOnly,
             <div className="flex flex-col gap-1.5 sm:col-span-2"><Label htmlFor="import-description">Cargo description</Label><Input autoComplete="off" id="import-description" maxLength={500} onChange={(event) => setImportDescription(event.target.value)} placeholder="What goods are being transported?" value={importDescription} /></div>
             <div className="flex flex-col gap-1.5"><Label htmlFor="goods-category">Goods category</Label><Input autoComplete="off" id="goods-category" maxLength={120} onChange={(event) => setGoodsCategory(event.target.value)} placeholder="For example, electronics or food" value={goodsCategory} /></div>
             <div className="flex flex-col gap-1.5"><Label htmlFor="import-quantity">Quantity</Label><Input autoComplete="off" id="import-quantity" maxLength={80} onChange={(event) => setImportQuantity(event.target.value)} placeholder="Number of packages/items" value={importQuantity} /></div>
-            <div className="flex flex-col gap-1.5"><Label htmlFor="gross-weight">Gross weight</Label><Input autoComplete="off" id="gross-weight" maxLength={40} onChange={(event) => setGrossWeight(event.target.value)} placeholder="Include unit, e.g. 120 kg" value={grossWeight} /></div>
+            <div className="flex flex-col gap-1.5"><Label htmlFor="gross-weight">Cargo gross weight</Label><Input autoComplete="off" id="gross-weight" maxLength={40} onChange={(event) => setGrossWeight(event.target.value)} placeholder="Include unit, e.g. 120 kg" value={grossWeight} /></div>
             <div className="flex flex-col gap-1.5"><Label htmlFor="importer-name">Importer name</Label><Input autoComplete="off" id="importer-name" maxLength={160} onChange={(event) => setImporterName(event.target.value)} value={importerName} /></div>
             <div className="flex flex-col gap-1.5"><Label htmlFor="importer-tin">Importer TIN</Label><Input autoComplete="off" id="importer-tin" maxLength={64} onChange={(event) => setImporterTin(event.target.value)} value={importerTin} /></div>
             <CountrySelect id="country-of-origin" label="Country of origin" onValueChange={setCountryOfOrigin} value={countryOfOrigin} />

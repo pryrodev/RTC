@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
-import { ArrowLeft, ArrowRight, CarFront, CheckCircle2, CircleAlert, LoaderCircle, Plus } from "lucide-react";
+import { ArrowLeft, ArrowRight, Calculator, CarFront, CheckCircle2, CircleAlert, LoaderCircle, Plus, Tags } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -261,7 +261,7 @@ export default function NewOperationWorkflow({ scope, initialPlate = "", initial
         {operation && !viewingMovement ? <div className="flex flex-col gap-3 border-t border-border pt-3">
         <p className="text-xs text-muted-foreground">Operation {operation.reference}</p>
         {isExitMovement ? <div className="flex flex-col gap-2"><p className="text-sm text-muted-foreground">No border fee is due for a vehicle leaving the country.</p><Button className="w-full sm:w-auto" nativeButton={false} render={<Link href="/operator" />} size="sm" variant="outline"><ArrowLeft />Back to overview</Button></div> : null}
-        {!isExitMovement && operation.status === "VEHICLE_VERIFIED" ? <div className="flex flex-col gap-2"><p className="text-sm text-muted-foreground">{operation.assessment ? "The border fee was already calculated. Continue to view the result." : "Vehicle details match. Calculate the border fee."}</p><div className="flex flex-wrap gap-2"><Button onClick={returnToMovement} size="sm" type="button" variant="outline"><ArrowLeft />Back</Button>{canCorrectCategory ? <Button disabled={busy} onClick={() => { setCategoryId(operation.vehicle.category.id); setCategoryDialogOpen(true); }} size="sm" type="button" variant="outline">Change category</Button> : null}<Button className="border-sky-500 bg-sky-500 text-white hover:bg-sky-600" disabled={busy} onClick={() => void assess()} size="sm">{busy ? <LoaderCircle className="animate-spin" /> : null}{operation.assessment ? "Continue" : "Calculate border fee"}</Button></div></div> : null}
+        {!isExitMovement && operation.status === "VEHICLE_VERIFIED" ? <div className="flex flex-col gap-2"><p className="text-sm text-muted-foreground">{operation.assessment ? "The border fee was already calculated. Continue to view the result." : "Vehicle details match. Calculate the border fee."}</p><div className="flex flex-wrap items-center justify-between gap-2"><Button onClick={returnToMovement} size="sm" type="button" variant="outline"><ArrowLeft />Back</Button><div className="ml-auto flex flex-wrap items-center justify-end gap-2">{canCorrectCategory ? <Button disabled={busy} onClick={() => { setCategoryId(operation.vehicle.category.id); setCategoryDialogOpen(true); }} size="sm" type="button" variant="outline"><Tags aria-hidden="true" />Change category</Button> : null}<Button className="border-sky-500 bg-sky-500 text-white hover:bg-sky-600" disabled={busy} onClick={() => void assess()} size="sm">{busy ? <LoaderCircle className="animate-spin" /> : operation.assessment ? <ArrowRight aria-hidden="true" /> : <Calculator aria-hidden="true" />}{operation.assessment ? "Continue" : "Calculate border fee"}</Button></div></div></div> : null}
         {!isExitMovement && operation.assessment ? <section aria-label="Border fee" className="flex flex-col gap-3">
           <div className="flex flex-wrap items-end justify-between gap-3">
              <p className="text-sm font-semibold text-foreground">{assessmentOutcomeLabel(operation.assessment.decision, operation.status)}</p>
@@ -289,7 +289,6 @@ export default function NewOperationWorkflow({ scope, initialPlate = "", initial
       busy={busy}
       direction={movementDirection}
       editing={editingMovement}
-      vehicleId={operation?.vehicle.id ?? selectedVehicle?.id ?? null}
       onConfirm={(record) => void start(record)}
       onDirectionChange={setMovementDirection}
       onOpenChange={(open) => { setStartOpen(open); if (!open) onProgressChange?.(operation ? viewingMovement ? 2 : 3 : 1); }}

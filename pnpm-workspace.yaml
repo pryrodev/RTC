@@ -2,3 +2,6 @@ allowBuilds:
   '@prisma/engines': true
   esbuild: true
   prisma: true
+  protobufjs: false
+  tesseract.js: false
+enableGlobalVirtualStore: false

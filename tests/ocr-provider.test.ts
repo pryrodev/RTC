@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { extractDocumentFields, extractPlateCandidates } from "@/modules/ocr/provider";
+import { extractDocumentFields } from "@/modules/ocr/document-parser";
+import { extractPlateCandidates } from "@/modules/ocr/provider";
 
 function detection(text: string, x: number, confidence?: number) {
   return {

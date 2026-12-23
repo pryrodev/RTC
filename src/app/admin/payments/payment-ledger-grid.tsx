@@ -154,9 +154,9 @@ export default function PaymentLedgerGrid({
     {
       id: "actions",
       header: "Actions",
-      size: 88,
-      minSize: 88,
-      maxSize: 88,
+      size: 104,
+      minSize: 104,
+      maxSize: 104,
       enableSorting: false,
       cell: ({ row }) => (
         <div className="flex items-center justify-end gap-1">
@@ -165,25 +165,25 @@ export default function PaymentLedgerGrid({
             onClick={() => { setSelectedPaymentRow(row.original); setSelectedPaymentId(row.original.id); }}
             onFocus={() => { void prefetchAdminPaymentDetail(queryClient, row.original.id); }}
             onPointerEnter={() => { void prefetchAdminPaymentDetail(queryClient, row.original.id); }}
-            size="icon-sm"
+            size="icon-lg"
             title="View payment"
             type="button"
-            variant="ghost"
+            variant="outline"
           >
-            <Eye aria-hidden="true" />
+            <Eye aria-hidden="true" className="size-5" />
           </Button>
           {row.original.hasReceipt ? (
             <Button
               nativeButton={false}
               render={<a aria-label={`Print receipt for ${row.original.internalReference}`} href={`/api/admin/payments/${row.original.id}/receipt`} rel="noopener noreferrer" target="_blank" title="Print receipt" />}
-              size="icon-sm"
-              variant="ghost"
+              size="icon-lg"
+              variant="outline"
             >
-              <Printer aria-hidden="true" />
+              <Printer aria-hidden="true" className="size-5" />
             </Button>
           ) : (
-            <Button aria-label="Receipt not available" disabled size="icon-sm" title="Receipt not available" type="button" variant="ghost">
-              <Printer aria-hidden="true" />
+            <Button aria-label="Receipt not available" disabled size="icon-lg" title="Receipt not available" type="button" variant="outline">
+              <Printer aria-hidden="true" className="size-5" />
             </Button>
           )}
         </div>

@@ -85,7 +85,7 @@ export function OperationDetailSheet({ selected, onOpenChange }: {
             <Fact label="Issuing country" value={operation.vehicle.issuingCountry} />
             <Fact label="Category" value={operation.vehicle.category.name} />
             <Fact label="Vehicle group" value={operation.vehicle.category.group.name} />
-            <Fact label="Gross weight" value={operation.vehicle.grossWeight ? `${operation.vehicle.grossWeight} kg` : "—"} />
+            <Fact label="Vehicle gross weight (tonnes)" value={operation.vehicle.grossWeight ? `${operation.vehicle.grossWeight} t` : "—"} />
             <Fact label="Axles" value={operation.vehicle.axleCount ?? "—"} />
             <Fact label="Seating capacity" value={operation.vehicle.seatingCapacity ?? "—"} />
             <Fact label="Usage" value={operation.vehicle.vehicleUsage ?? "—"} />
@@ -114,7 +114,7 @@ export function OperationDetailSheet({ selected, onOpenChange }: {
             <Fact label="Cargo description" value={detailQuery.data.driverRecord.importDescription} />
             <Fact label="Goods category" value={detailQuery.data.driverRecord.goodsCategory} />
             <Fact label="Quantity" value={detailQuery.data.driverRecord.importQuantity} />
-            <Fact label="Gross weight" value={detailQuery.data.driverRecord.grossWeight} />
+            <Fact label="Cargo gross weight" value={detailQuery.data.driverRecord.grossWeight} />
             <Fact label="Country of origin" value={detailQuery.data.driverRecord.countryOfOrigin} />
             <Fact label="Country of dispatch" value={detailQuery.data.driverRecord.countryOfDispatch} />
             <Fact label="Importer name" value={detailQuery.data.driverRecord.importerName} />

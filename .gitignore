@@ -9,6 +9,7 @@ pnpm-cache/
 /store/
 .next/
 out/
+/public/ocr-runtime/
 coverage/
 playwright-report/
 test-results/
