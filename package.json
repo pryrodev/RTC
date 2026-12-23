@@ -15,6 +15,7 @@
     "db:generate": "prisma generate --schema prisma/schema.prisma && prisma generate --schema prisma/schema.mysql.prisma",
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
+    "db:backfill-driver-fingerprints": "tsx scripts/backfill-driver-document-fingerprints.ts",
     "db:seed": "tsx prisma/seed.ts",
     "db:seed:border-toll-rules": "tsx prisma/seed-border-toll-rules.ts",
     "auth:bootstrap-admin": "tsx scripts/bootstrap-admin.ts",

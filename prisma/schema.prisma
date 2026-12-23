@@ -484,6 +484,7 @@ model BorderOperation {
   deviceId           String
   vehicleSnapshot    Json?
   driverRecordEncrypted String?              @db.Text
+  driverDocumentFingerprint String?          @db.VarChar(64)
   verifiedAt         DateTime?
   assessedAt         DateTime?
   clearedAt          DateTime?
@@ -504,6 +505,8 @@ model BorderOperation {
   @@index([borderPostId, createdAt])
   @@index([operatorUserId, createdAt])
   @@index([vehicleId, createdAt])
+  @@index([driverDocumentFingerprint, createdAt], map: "bo_driver_fingerprint_created_idx")
+  @@index([vehicleId, driverDocumentFingerprint, createdAt], map: "bo_vehicle_driver_fingerprint_created_idx")
   @@unique([vehicleId, movementSequence])
   @@index([status, createdAt])
 }

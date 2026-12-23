@@ -1,43 +1,22 @@
 import "server-only";
 
-import { createCipheriv, createDecipheriv, createHmac, randomBytes, randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { Prisma, type OperationStatus, type PaymentAttemptStatus } from "@/generated/postgresql/client";
 import { prisma } from "@/lib/prisma";
 import { createTaxAssessmentSnapshot, reassessNoMatchSnapshot } from "@/modules/tax-rules/calculation-service";
 import {
-  assessOperationSchema, createOperationSchema, operationSearchSchema, operationStatusSchema,
+  assessOperationSchema, createOperationSchema, driverRecordLookupSchema, operationSearchSchema, operationStatusSchema,
   registerOperatorVehicleSchema, verifyVehicleSchema,
   updateOperationMovementSchema, updateOperationCategorySchema, type AssessOperationInput, type OperationSearch,
-  type DriverRecordInput,
 } from "@/modules/operations/schema";
 import { operatorVehicleSearchSchema } from "@/modules/operations/schema";
 import { canTransitionOperation } from "@/modules/operations/state-machine";
 import { verifyOcrReceipt } from "@/modules/ocr/receipt";
+import { decryptDriverRecord, driverIdentityFromRecord, encryptDriverRecord, fingerprintDriverDocument, maskDriverDocumentNumber } from "@/modules/operations/driver-record-security";
 
 const PAGE_SIZE = 20;
 const EXACT_PLATE_MATCH_PAGE_SIZE = 676; // Maximum combinations of a two-letter issuing-country code.
 function serviceError(message: string, code: string) { return Object.assign(new Error(message), { code }); }
-function driverRecordKey() {
-  const secret = process.env.BETTER_AUTH_SECRET;
-  if (!secret || secret.length < 32) throw serviceError("Driver record encryption is not configured.", "DRIVER_RECORD_ENCRYPTION_UNAVAILABLE");
-  return createHmac("sha256", secret).update("rtc:operation-driver-record:v1").digest();
-}
-function encryptDriverRecord(value: unknown, operationId: string) {
-  const iv = randomBytes(12);
-  const cipher = createCipheriv("aes-256-gcm", driverRecordKey(), iv);
-  cipher.setAAD(Buffer.from(operationId, "utf8"));
-  const ciphertext = Buffer.concat([cipher.update(JSON.stringify(value), "utf8"), cipher.final()]);
-  return `v1.${iv.toString("base64url")}.${cipher.getAuthTag().toString("base64url")}.${ciphertext.toString("base64url")}`;
-}
-function decryptDriverRecord(value: string | null, operationId: string): DriverRecordInput | null {
-  if (!value) return null;
-  const [version, encodedIv, encodedTag, encodedCiphertext] = value.split(".");
-  if (version !== "v1" || !encodedIv || !encodedTag || !encodedCiphertext) throw serviceError("Stored driver record could not be opened.", "DRIVER_RECORD_UNREADABLE");
-  const decipher = createDecipheriv("aes-256-gcm", driverRecordKey(), Buffer.from(encodedIv, "base64url"));
-  decipher.setAAD(Buffer.from(operationId, "utf8"));
-  decipher.setAuthTag(Buffer.from(encodedTag, "base64url"));
-  return JSON.parse(Buffer.concat([decipher.update(Buffer.from(encodedCiphertext, "base64url")), decipher.final()]).toString("utf8")) as DriverRecordInput;
-}
 function dateStart(date: string) { return new Date(`${date}T00:00:00.000Z`); }
 function dateEndExclusive(date: string) { const value = dateStart(date); value.setUTCDate(value.getUTCDate() + 1); return value; }
 function safeJsonRecord(value: Prisma.JsonValue | null) { return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, Prisma.JsonValue> : {}; }
@@ -182,6 +161,68 @@ export async function getOperatorHistoryStats(actorUserId: string, borderPostId:
   return { total, awaitingPayment, needsReview };
 }
 
+export async function findRecordedDriver(input: unknown) {
+  const lookup = driverRecordLookupSchema.parse(input);
+  const fingerprint = lookup.lookupBy === "fingerprint"
+    ? lookup.fingerprint
+    : fingerprintDriverDocument(lookup);
+  const operation = await prisma.borderOperation.findFirst({
+    where: { driverDocumentFingerprint: fingerprint, driverRecordEncrypted: { not: null } },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    select: { id: true, driverRecordEncrypted: true, createdAt: true },
+  });
+  if (!operation) return null;
+  const record = decryptDriverRecord(operation.driverRecordEncrypted, operation.id);
+  return record ? { fingerprint, identity: driverIdentityFromRecord(record), lastSeenAt: operation.createdAt.toISOString() } : null;
+}
+
+export async function listVehicleDriverHistory(vehicleId: string) {
+  const groups = await prisma.borderOperation.groupBy({
+    by: ["driverDocumentFingerprint"],
+    where: { vehicleId, driverDocumentFingerprint: { not: null }, driverRecordEncrypted: { not: null } },
+    _max: { createdAt: true },
+    orderBy: { _max: { createdAt: "desc" } },
+    take: 20,
+  });
+  const latestConditions = groups.flatMap((group) => group.driverDocumentFingerprint && group._max.createdAt
+    ? [{ driverDocumentFingerprint: group.driverDocumentFingerprint, createdAt: group._max.createdAt }]
+    : []);
+  if (latestConditions.length === 0) return [];
+  const operations = await prisma.borderOperation.findMany({
+    where: { vehicleId, OR: latestConditions },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    select: {
+      id: true,
+      driverDocumentFingerprint: true,
+      driverRecordEncrypted: true,
+      createdAt: true,
+      borderPost: { select: { name: true } },
+    },
+  });
+  const byFingerprint = new Map<string, typeof operations[number]>();
+  for (const operation of operations) {
+    if (operation.driverDocumentFingerprint && !byFingerprint.has(operation.driverDocumentFingerprint)) {
+      byFingerprint.set(operation.driverDocumentFingerprint, operation);
+    }
+  }
+  return latestConditions.flatMap(({ driverDocumentFingerprint }) => {
+    const operation = byFingerprint.get(driverDocumentFingerprint);
+    if (!operation) return [];
+    const record = decryptDriverRecord(operation.driverRecordEncrypted, operation.id);
+    if (!record) return [];
+    const identity = driverIdentityFromRecord(record);
+    return [{
+      fingerprint: driverDocumentFingerprint,
+      fullName: identity.fullName,
+      documentType: identity.documentType,
+      maskedDocumentNumber: maskDriverDocumentNumber(identity.documentNumber),
+      issuingCountry: identity.issuingCountry,
+      lastSeenAt: operation.createdAt.toISOString(),
+      lastBorderPost: operation.borderPost.name,
+    }];
+  });
+}
+
 export async function getOperation(id: string) {
   const [operation, auditHistory] = await Promise.all([prisma.borderOperation.findUnique({
     where: { id },
@@ -246,6 +287,7 @@ export async function createOperation(input: unknown, actorUserId: string, borde
       status: isExit ? "EXIT_RECORDED" : "VEHICLE_VERIFIED", verifiedAt,
       vehicleSnapshot: { normalizedPlate: vehicle.normalizedPlate, issuingCountry: vehicle.issuingCountry, categoryId: vehicle.categoryId, categoryCode: vehicle.category.code, categoryName: vehicle.category.name, groupCode: vehicle.category.group.code, groupName: vehicle.category.group.name, grossWeight: vehicle.grossWeight?.toString() ?? null, axleCount: vehicle.axleCount, seatingCapacity: vehicle.seatingCapacity, vehicleUsage: vehicle.vehicleUsage, trailerConfiguration: vehicle.trailerConfiguration, verifiedAt: verifiedAt.toISOString() },
       driverRecordEncrypted: encryptDriverRecord(data.driverRecord, operationId),
+      driverDocumentFingerprint: fingerprintDriverDocument(data.driverRecord),
       identificationMethod,
       vehicleId: vehicle.id, borderPostId, operatorUserId: actorUserId, deviceId,
       events: { create: [
@@ -486,7 +528,7 @@ export async function updateOperatorOperationMovement(id: string, input: unknown
     assertVehicleMovementCanFollow(data.movementDirection, previous);
     const changed = await tx.borderOperation.updateMany({
       where: { id, borderPostId, operatorUserId: actorUserId, status: "VEHICLE_VERIFIED", movementDirection: operation.movementDirection },
-      data: { movementDirection: data.movementDirection, driverRecordEncrypted: encryptDriverRecord(data.driverRecord, operation.id) },
+      data: { movementDirection: data.movementDirection, driverRecordEncrypted: encryptDriverRecord(data.driverRecord, operation.id), driverDocumentFingerprint: fingerprintDriverDocument(data.driverRecord) },
     });
     if (changed.count !== 1) throw serviceError("The operation changed before movement could be updated.", "CONCURRENT_TRANSITION");
     const summary = operation.movementDirection === data.movementDirection

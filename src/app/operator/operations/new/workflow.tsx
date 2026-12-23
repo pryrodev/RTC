@@ -289,6 +289,7 @@ export default function NewOperationWorkflow({ scope, initialPlate = "", initial
       busy={busy}
       direction={movementDirection}
       editing={editingMovement}
+      vehicleId={operation?.vehicle.id ?? selectedVehicle?.id ?? null}
       onConfirm={(record) => void start(record)}
       onDirectionChange={setMovementDirection}
       onOpenChange={(open) => { setStartOpen(open); if (!open) onProgressChange?.(operation ? viewingMovement ? 2 : 3 : 1); }}

@@ -5,7 +5,7 @@ const plate = z.string().trim().toUpperCase().regex(/^[A-Z0-9\s-]{2,40}$/).trans
 const safeKey = z.string().trim().min(8).max(100).regex(/^[A-Za-z0-9:_-]+$/);
 const signaturePointSchema = z.tuple([z.number().finite().min(-100).max(5000), z.number().finite().min(-100).max(5000), z.number().finite().min(0).max(100)]);
 const signatureStrokeSchema = z.object({ points: z.array(signaturePointSchema).min(1).max(2000), color: z.string().regex(/^#[0-9a-fA-F]{3,8}$/).optional() });
-const driverRecordSchema = z.object({
+export const driverIdentitySchema = z.object({
   fullName: z.string().trim().min(2).max(160),
   documentType: z.enum(["NATIONAL_ID", "PASSPORT"]),
   documentNumber: z.string().trim().toUpperCase().min(3).max(64).regex(/^[A-Z0-9\- ]+$/),
@@ -16,6 +16,9 @@ const driverRecordSchema = z.object({
   issuingState: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/).optional(),
   issuingAuthority: z.string().trim().max(120).optional(),
   issuingCountry: country,
+});
+
+const driverRecordSchema = driverIdentitySchema.extend({
   importDescription: z.string().trim().min(1).max(500),
   goodsCategory: z.string().trim().min(1).max(120),
   importQuantity: z.string().trim().min(1).max(80),
@@ -69,6 +72,10 @@ export const updateOperationMovementSchema = z.object({ movementDirection: z.enu
 export const updateOperationCategorySchema = z.object({ categoryId: z.uuid() });
 export const operationReasonSchema = z.object({ reason: z.string().trim().min(5).max(2000) });
 export const operatorVehicleSearchSchema = z.object({ search: z.string().trim().max(100).default(""), issuingCountry: country.optional(), exact: z.enum(["true"]).optional(), page: z.coerce.number().int().min(1).default(1) }).refine((value) => value.exact !== "true" || value.search.length > 0, { message: "Enter a plate for an exact vehicle lookup.", path: ["search"] });
+export const driverRecordLookupSchema = z.discriminatedUnion("lookupBy", [
+  z.object({ lookupBy: z.literal("document"), documentType: z.enum(["NATIONAL_ID", "PASSPORT"]), documentNumber: z.string().trim().toUpperCase().min(3).max(64).regex(/^[A-Z0-9\- ]+$/), issuingCountry: country }),
+  z.object({ lookupBy: z.literal("fingerprint"), fingerprint: z.string().regex(/^[a-f0-9]{64}$/) }),
+]);
 export const operatorOperationListQuerySchema = z.object({
   search: z.string().trim().max(64).default(""),
   limit: z.enum(["5", "50"]).default("50").transform(Number),
@@ -87,4 +94,6 @@ export const registerOperatorVehicleSchema = z.object({
 export type OperationSearch = z.infer<typeof operationSearchSchema>;
 export type CreateOperationInput = z.infer<typeof createOperationSchema>;
 export type DriverRecordInput = z.infer<typeof driverRecordSchema>;
+export type DriverIdentityInput = z.infer<typeof driverIdentitySchema>;
+export type DriverRecordLookupInput = z.infer<typeof driverRecordLookupSchema>;
 export type AssessOperationInput = z.infer<typeof assessOperationSchema>;
