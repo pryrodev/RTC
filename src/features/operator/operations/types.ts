@@ -6,7 +6,6 @@ export type OperatorOperation = {
   reference: string;
   movementDirection: "ENTRY" | "EXIT";
   status: string;
-  crossingConfirmedAt?: string | null;
   driverRecord?: {
     fullName: string;
     documentType: "NATIONAL_ID" | "PASSPORT";

@@ -163,7 +163,7 @@ export default function OperatorOverviewWorkspace({ scope, borderName }: Props) 
         <FrameHeader className="flex-row items-center justify-between gap-3">
           <div className="flex min-w-0 flex-col gap-0.5">
             <FrameTitle aria-level={2} role="heading">Recent operations</FrameTitle>
-            {recentOperations.length ? <p className="text-xs text-muted-foreground">Latest {recentOperations.length} records</p> : null}
+            {recentOperations.length ? <p className="text-xs text-muted-foreground">Latest operation per vehicle</p> : null}
           </div>
           <div className="flex shrink-0 items-center gap-2">
             <Button className="w-auto" nativeButton={false} render={<Link href="/operator/history" />} size="sm" variant="outline"><History />History</Button>
@@ -188,7 +188,7 @@ export default function OperatorOverviewWorkspace({ scope, borderName }: Props) 
               <History aria-hidden="true" className="size-[1lh] shrink-0 text-muted-foreground" />
               <h2 className="text-sm font-semibold">No operations yet</h2>
             </div>
-            <p className="text-sm text-muted-foreground">Completed crossings will appear here.</p>
+            <p className="text-sm text-muted-foreground">Recorded vehicle movements will appear here.</p>
           </FramePanel>
         )}
       </Frame> : null}

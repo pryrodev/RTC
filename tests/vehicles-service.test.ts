@@ -37,12 +37,12 @@ describe("vehicle registry service", () => {
     expect(result.summary).toEqual({ totalVehicles: 1, categoriesInUse: 1, countriesRepresented: 1 });
   });
 
-  it("uses only the latest confirmed crossing to describe presence", () => {
-    expect(deriveVehiclePresence({ movementDirection: "ENTRY", crossingConfirmedAt: new Date("2026-12-24T10:00:00.000Z"), borderPost: { name: "Rubavu" } })).toEqual({
-      status: "INSIDE", direction: "ENTRY", crossingConfirmedAt: "2026-12-24T10:00:00.000Z", borderPost: "Rubavu",
+  it("uses the latest recorded entry or exit to describe presence", () => {
+    expect(deriveVehiclePresence({ movementDirection: "ENTRY", createdAt: new Date("2026-12-24T10:00:00.000Z"), borderPost: { name: "Rubavu" } })).toEqual({
+      status: "INSIDE", direction: "ENTRY", recordedAt: "2026-12-24T10:00:00.000Z", borderPost: "Rubavu",
     });
-    expect(deriveVehiclePresence({ movementDirection: "EXIT", crossingConfirmedAt: null, borderPost: { name: "Rubavu" } })).toEqual({
-      status: "UNCONFIRMED", direction: "EXIT", crossingConfirmedAt: null, borderPost: "Rubavu",
+    expect(deriveVehiclePresence({ movementDirection: "EXIT", createdAt: new Date("2026-12-24T10:00:00.000Z"), borderPost: { name: "Rubavu" } })).toEqual({
+      status: "OUTSIDE", direction: "EXIT", recordedAt: "2026-12-24T10:00:00.000Z", borderPost: "Rubavu",
     });
     expect(deriveVehiclePresence(null).status).toBe("UNKNOWN");
   });

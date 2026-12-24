@@ -96,7 +96,7 @@ export async function listVehicles(input: VehicleRegistrySearch) {
           take: 1,
           select: {
             movementDirection: true,
-            crossingConfirmedAt: true,
+            createdAt: true,
             borderPost: { select: { name: true } },
           },
         },
