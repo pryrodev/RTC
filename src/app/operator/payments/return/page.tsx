@@ -26,7 +26,7 @@ export default async function PaymentReturnPage({ searchParams }: { searchParams
   const statusVariant = verified ? "success-light" : pending ? "warning-light" : "destructive-light";
   const StatusIcon = verified ? CheckCircle2 : pending ? Clock3 : CircleAlert;
   const description = verified
-    ? "Pesapal confirmed this payment with RTC."
+    ? "The payment provider confirmed this payment with RTC."
     : pending
       ? "RTC has not confirmed this payment yet."
       : "RTC could not confirm this payment. Contact an administrator.";

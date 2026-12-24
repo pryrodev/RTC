@@ -60,7 +60,6 @@ function PaymentDetails({ payment }: { payment: AdminPaymentSheetData }) {
         <dl className="grid min-w-0 grid-cols-2 gap-x-4 gap-y-3">
           <DetailField label="Expected amount" value={money(payment.amount, payment.currency)} />
           <DetailField label="Confirmed amount" value={money(payment.confirmedAmount, payment.confirmedCurrency)} />
-          <DetailField label="Provider" value={payment.provider} />
           <DetailField label="Payment method" value={payment.channel ?? "Not reported"} />
           <DetailField label="Provider tracking ID" value={payment.providerTrackingId ?? "Not reported"} />
           <DetailField label="Provider status code" value={payment.providerStatusCode ?? "Not reported"} />
@@ -136,7 +135,6 @@ function PaymentSummary({ payment }: { payment: PaymentLedgerRow }) {
         <DetailField label="Border post" value={payment.border} />
         <DetailField label="Operator" value={payment.operator} />
         <DetailField label="Payment method" value={payment.method} />
-        <DetailField label="Provider" value={payment.provider} />
         <DetailField label="Created" value={date(payment.createdAt)} />
       </dl>
     </div>

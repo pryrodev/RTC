@@ -204,14 +204,6 @@ export default async function AdminPaymentsPage({ searchParams }: { searchParams
                     {data.options.currencies.map((item) => <SelectItem key={item} value={item}>{item}</SelectItem>)}
                   </SelectContent>
                 </Select>
-                <Select name="provider" defaultValue={filters.provider || null}>
-                  <SelectTrigger aria-label="Provider" className="w-full">
-                    <SelectValue placeholder="All providers" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {data.options.providers.map((item) => <SelectItem key={item} value={item}>{item}</SelectItem>)}
-                  </SelectContent>
-                </Select>
                 <Select name="method" defaultValue={filters.method || null}>
                   <SelectTrigger aria-label="Payment method" className="w-full">
                     <SelectValue placeholder="All methods" />

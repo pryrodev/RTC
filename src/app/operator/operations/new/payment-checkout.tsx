@@ -41,7 +41,7 @@ export default function PaymentCheckout({ assessmentId, onBack, onPaymentVerifie
         return;
       }
       setMessage(payment.status === "PENDING" || payment.status === "PROCESSING" || payment.status === "CREATED"
-        ? "Pesapal has not confirmed payment yet. Keep the checkout open or check again shortly."
+        ? "The payment provider has not confirmed payment yet. Keep checkout open or check again shortly."
         : "RTC could not verify this payment. Contact an administrator before starting another payment.");
     } catch (cause) {
       setMessage(cause instanceof Error ? cause.message : "Payment status could not be checked.");
@@ -52,7 +52,7 @@ export default function PaymentCheckout({ assessmentId, onBack, onPaymentVerifie
     if (!dialogOpen || !checkoutUrl || !attemptId) return;
     function onMessage(event: MessageEvent<unknown>) {
       if (event.origin !== window.location.origin || event.source !== iframeRef.current?.contentWindow) return;
-      if (typeof event.data !== "object" || event.data === null || !("type" in event.data) || event.data.type !== "rtc:pesapal-return") return;
+      if (typeof event.data !== "object" || event.data === null || !("type" in event.data) || event.data.type !== "rtc:payment-return") return;
       void checkStatus();
     }
     window.addEventListener("message", onMessage);
@@ -71,7 +71,7 @@ export default function PaymentCheckout({ assessmentId, onBack, onPaymentVerifie
       const nextUrl = result.data?.checkoutUrl;
       const nextAttemptId = result.data?.attemptId;
       if (!nextUrl || !nextAttemptId) {
-        setMessage("Pesapal checkout is temporarily unavailable.");
+        setMessage("Secure payment checkout is temporarily unavailable.");
         return;
       }
       setAttemptId(nextAttemptId);
@@ -87,7 +87,7 @@ export default function PaymentCheckout({ assessmentId, onBack, onPaymentVerifie
   return <section className="flex flex-col gap-3 border-t border-border pt-3">
     <div className="flex flex-col gap-1">
       <p className="text-sm font-semibold text-foreground">Payment</p>
-      <p className="text-sm text-muted-foreground">Continue to Pesapal to choose an available payment method. RTC checks payment with Pesapal before updating this operation.</p>
+      <p className="text-sm text-muted-foreground">Choose an available payment method in secure checkout. RTC verifies the payment before updating this operation.</p>
     </div>
     {message && !dialogOpen ? <p className="text-sm text-destructive" role="alert">{message}</p> : null}
     <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between">
@@ -100,10 +100,10 @@ export default function PaymentCheckout({ assessmentId, onBack, onPaymentVerifie
         {checkoutUrl ? <>
           <DialogHeader>
             <DialogTitle>Secure payment</DialogTitle>
-            <DialogDescription>Choose a method in Pesapal. RTC will confirm the result before updating the operation.</DialogDescription>
+            <DialogDescription>Choose a payment method. RTC will verify the result before updating the operation.</DialogDescription>
           </DialogHeader>
-          <div className="flex items-center gap-2 text-xs text-muted-foreground"><ShieldCheck className="size-4 text-primary" />Payment details are handled by Pesapal.</div>
-          <iframe ref={iframeRef} className="h-[min(66dvh,620px)] min-h-80 w-full rounded-lg border border-border bg-background sm:min-h-[480px]" src={checkoutFrame} title="Pesapal secure checkout" />
+          <div className="flex items-center gap-2 text-xs text-muted-foreground"><ShieldCheck className="size-4 text-primary" />Payment details are handled securely by the payment provider.</div>
+          <iframe ref={iframeRef} className="h-[min(66dvh,620px)] min-h-80 w-full rounded-lg border border-border bg-background sm:min-h-[480px]" src={checkoutFrame} title="Secure payment checkout" />
           {message ? <p className="flex items-start gap-2 text-sm text-muted-foreground" role="status"><CircleAlert className="mt-0.5 size-4 shrink-0" />{message}</p> : null}
           <DialogFooter className="flex-col sm:flex-row sm:items-center sm:justify-between">
             <Badge variant="warning-light"><Clock3 aria-hidden="true" />Awaiting provider verification</Badge>
@@ -112,15 +112,15 @@ export default function PaymentCheckout({ assessmentId, onBack, onPaymentVerifie
         </> : <>
           <DialogHeader>
             <DialogTitle>Payer contact</DialogTitle>
-            <DialogDescription>Pesapal requires an email address or phone number to open checkout. RTC does not save either value.</DialogDescription>
+            <DialogDescription>The payment provider requires an email address or phone number to open checkout. RTC does not save either value.</DialogDescription>
           </DialogHeader>
           <div className="flex flex-col gap-4">
             <div className="flex flex-col gap-1.5"><Label htmlFor="checkout-email">Email address</Label><Input autoComplete="email" id="checkout-email" onChange={(event) => setEmail(event.target.value)} placeholder="name@example.com" type="email" value={email} /></div>
             <div className="flex flex-col gap-1.5"><Label htmlFor="checkout-phone">Phone number</Label><Input autoComplete="tel" id="checkout-phone" onChange={(event) => setPhone(event.target.value)} placeholder="+250 7xx xxx xxx" type="tel" value={phone} /></div>
-            <p className="text-xs text-muted-foreground">Enter either contact method. The payment method is selected in Pesapal checkout.</p>
+            <p className="text-xs text-muted-foreground">Enter either contact method. You will choose the payment method in checkout.</p>
             {message ? <p className="text-sm text-destructive" role="alert">{message}</p> : null}
           </div>
-          <DialogFooter><Button disabled={busy || (!email.trim() && !phone.trim())} onClick={() => void begin()} type="button">{checkoutMutation.isPending ? <LoaderCircle className="animate-spin" /> : null}{checkoutMutation.isPending ? "Opening secure checkout…" : "Continue to Pesapal"}</Button></DialogFooter>
+          <DialogFooter><Button disabled={busy || (!email.trim() && !phone.trim())} onClick={() => void begin()} type="button">{checkoutMutation.isPending ? <LoaderCircle className="animate-spin" /> : null}{checkoutMutation.isPending ? "Opening secure checkout…" : "Continue to payment"}</Button></DialogFooter>
         </>}
       </DialogContent>
     </Dialog>

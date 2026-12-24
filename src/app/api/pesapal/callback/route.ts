@@ -6,7 +6,7 @@ import { prisma } from "@/lib/prisma";
 export const runtime = "nodejs";
 
 function embeddedCallbackResponse(origin: string) {
-  const document = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Returning to RTC</title></head><body><p>Returning to RTC payment status…</p><script>window.parent.postMessage({type:"rtc:pesapal-return"},${JSON.stringify(origin)});</script></body></html>`;
+  const document = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Returning to RTC</title></head><body><p>Returning to RTC payment status…</p><script>window.parent.postMessage({type:"rtc:payment-return"},${JSON.stringify(origin)});</script></body></html>`;
   return new NextResponse(document, {
     headers: {
       "Content-Type": "text/html; charset=utf-8",
