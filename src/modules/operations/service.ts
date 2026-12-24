@@ -542,6 +542,46 @@ export async function updateOperatorOperationMovement(id: string, input: unknown
   return serializeOperationDetail(operation);
 }
 
+export async function confirmOperatorCrossing(id: string, actorUserId: string, borderPostId: string) {
+  await prisma.$transaction(async (tx) => {
+    const operation = await tx.borderOperation.findFirst({
+      where: { id, borderPostId, operatorUserId: actorUserId },
+      select: { id: true, vehicleId: true, movementDirection: true, movementSequence: true, status: true, crossingConfirmedAt: true },
+    });
+    if (!operation) throw serviceError("Operation not found.", "NOT_FOUND");
+    if (operation.crossingConfirmedAt) throw serviceError("This crossing has already been confirmed.", "CROSSING_ALREADY_CONFIRMED");
+
+    const latest = await getLatestVehicleMovement(tx, operation.vehicleId);
+    if (latest?.id !== operation.id) throw serviceError("A later movement is recorded for this vehicle. Confirm the latest movement instead.", "MOVEMENT_SEQUENCE_CONFLICT");
+
+    const canConfirm = operation.movementDirection === "ENTRY"
+      ? operation.status === "READY_FOR_CLEARANCE"
+      : operation.status === "EXIT_RECORDED";
+    if (!canConfirm) {
+      throw serviceError(
+        operation.movementDirection === "ENTRY"
+          ? "Confirm entry after the RTC fee is verified and the vehicle physically crosses this border."
+          : "Confirm exit after the vehicle physically crosses this border.",
+        "CROSSING_NOT_READY",
+      );
+    }
+
+    const crossingConfirmedAt = new Date();
+    const updated = await tx.borderOperation.updateMany({
+      where: { id, borderPostId, operatorUserId: actorUserId, status: operation.status, crossingConfirmedAt: null },
+      data: { crossingConfirmedAt, crossingConfirmedByUserId: actorUserId },
+    });
+    if (updated.count !== 1) throw serviceError("The crossing changed before it could be confirmed.", "CONCURRENT_TRANSITION");
+
+    const summary = `${operation.movementDirection === "ENTRY" ? "Entry" : "Exit"} crossing was physically confirmed at the border.`;
+    await tx.operationEvent.create({ data: { operationId: id, actorUserId, eventType: "BORDER_CROSSING_CONFIRMED", fromStatus: operation.status, toStatus: operation.status, summary } });
+    await audit(tx, actorUserId, borderPostId, id, "BORDER_CROSSING_CONFIRMED", summary);
+  }, { isolationLevel: "Serializable", maxWait: 5_000, timeout: 10_000 });
+  const operation = await prisma.borderOperation.findFirst({ where: { id, borderPostId, operatorUserId: actorUserId }, include: fullOperationInclude });
+  if (!operation) throw serviceError("Operation not found.", "NOT_FOUND");
+  return serializeOperationDetail(operation);
+}
+
 export async function updateOperatorOperationCategory(id: string, input: unknown, actorUserId: string, borderPostId: string) {
   const data = updateOperationCategorySchema.parse(input);
   return prisma.$transaction(async (tx) => {
@@ -735,6 +775,7 @@ function serializeOperationListItem(operation: Prisma.BorderOperationGetPayload<
   return {
     id: operation.id, reference: operation.reference, movementDirection: operation.movementDirection, identificationMethod: operation.identificationMethod, status: operation.status,
     createdAt: operation.createdAt.toISOString(), updatedAt: operation.updatedAt.toISOString(),
+    crossingConfirmedAt: operation.crossingConfirmedAt?.toISOString() ?? null,
     vehicle: { id: operation.vehicle.id, normalizedPlate: operation.vehicle.normalizedPlate, issuingCountry: operation.vehicle.issuingCountry, category: { id: typeof vehicleSnapshot.categoryId === "string" ? vehicleSnapshot.categoryId : category.id, code: typeof vehicleSnapshot.categoryCode === "string" ? vehicleSnapshot.categoryCode : category.code, name: typeof vehicleSnapshot.categoryName === "string" ? vehicleSnapshot.categoryName : category.name, active: category.active, group: { id: category.group.id, code: typeof vehicleSnapshot.groupCode === "string" ? vehicleSnapshot.groupCode : category.group.code, name: typeof vehicleSnapshot.groupName === "string" ? vehicleSnapshot.groupName : category.group.name } } },
     borderPost: operation.borderPost, operator: operation.operator,
     assessment: operation.assessment ? { decision: operation.assessment.decision, currencyTotals: totals, createdAt: operation.assessment.createdAt.toISOString(), lines: operation.assessment.lines.map((line) => ({ ...line, amount: line.amount.toString() })) } : null,

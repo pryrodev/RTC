@@ -112,7 +112,7 @@ FR-11	Audit	Record sensitive actions, actor, border, target, timestamp, reason a
 FR-12	PWA	Installable operator interface, connectivity indicators, safe retries, camera and manual fallback
 
 
-Out of scope: cash payments, GPS/live vehicle tracking, customs clearance automation, automatic refunds and unconfirmed government registry integrations. RTC's workflow ends after provider-verified payment and receipt issuance. Customs or another agency's clearance is outside this fee-collection system. The MVP now follows the project owner's direction to capture a driver's national ID or passport for both movements. Retention periods and any additional identity checks still require policy approval; the app stores no source document image.
+Out of scope: cash payments, GPS/live vehicle tracking, customs clearance automation, automatic refunds and unconfirmed government registry integrations. RTC records an operator's confirmation that a vehicle physically crossed the border; that factual movement record is separate from fee payment and is not customs clearance or legal release. The MVP captures a driver's national ID or passport for both movements. Retention periods and any additional identity checks still require policy approval; the app stores no source document image.
 7. Border operator workflow
 1. Sign in; validate active border assignment and approved device.
 2. Select operation type (new registration/import/export; actual taxable events pending policy).
@@ -124,8 +124,9 @@ Out of scope: cash payments, GPS/live vehicle tracking, customs clearance automa
 8. Initiate hosted Pesapal checkout. Driver pays using supported card/mobile money channels.
 9. Show pending until server verifies provider transaction, reference, amount and currency.
 10. Issue one receipt after verified payment; allow authorized reprint without creating another receipt.
-11. Mark the RTC collection workflow complete after server-side payment verification and receipt issuance. No separate vehicle-release or customs-clearance action is recorded.
-12. Finance reconciles verified payments with provider settlement records.
+11. After the vehicle physically crosses, the border operator confirms that crossing. Entry confirmation is allowed only after provider-verified payment; exit confirmation is allowed after the exit movement is recorded. This does not represent customs clearance or a legal release.
+12. The vehicle registry shows the latest confirmed RTC crossing across all border posts as inside or outside. A movement awaiting confirmation is shown as unconfirmed; a vehicle with no crossing history is unknown. The displayed presence is based only on recorded RTC crossings and does not track vehicles outside RTC's recorded border events.
+13. Finance reconciles verified payments with provider settlement records.
 Network failure: never confirm offline payments. MVP may keep non-sensitive form state in memory; do not persist identity data or payment secrets offline. On reconnect query server state before retrying. Unreadable OCR must allow manual entry. Missing rules, mismatched payments and duplicate charges require review.
 8. Data model (Prisma design contract)
 Use UUIDs for domain entities, UTC timestamps, foreign keys and explicit indexes. Better Auth owns its User, Session, Account and Verification models; extend User or use related StaffProfile without duplicating authentication tables.
@@ -138,7 +139,7 @@ VehicleGroup	id, unique code, name, description, active
 VehicleCategory	id, unique immutable code, name, groupId, description, active
 Vehicle	id, normalizedPlate, issuingCountry, categoryId, optional registration metadata; unique plate/country
 Person/Document	restricted minimal identity reference, document type, verification status; optional until policy confirmed
-BorderOperation	id, vehicleId, borderId, operatorId, deviceId, movementType, status, createdAt
+BorderOperation	id, vehicleId, borderId, operatorId, deviceId, movementType, status, createdAt, crossingConfirmedAt, crossingConfirmedByUserId
 TaxRule	id, categoryId, movementType, version, currency, decimal amount, effectiveFrom, effectiveTo, draft/approved/inactive status, approver and approval timestamp
 Assessment	id, operationId, taxRuleId, ruleVersion, amount, currency, status, reference unique, createdAt
 PaymentAttempt	id, assessmentId, provider, merchantReference unique, providerTrackingId unique when present, channel, amount, currency, status, verifiedAt

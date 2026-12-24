@@ -7,6 +7,7 @@ vi.mock("@/lib/prisma", () => ({ prisma: {
 } }));
 
 import { listVehicles } from "@/modules/vehicles/service";
+import { deriveVehiclePresence } from "@/modules/vehicles/presence";
 
 describe("vehicle registry service", () => {
   beforeEach(() => {
@@ -18,6 +19,7 @@ describe("vehicle registry service", () => {
       return [{
         id: "vehicle-1", normalizedPlate: "RAA123A", issuingCountry: "RW", categoryId: "category-1",
         createdAt: new Date("2026-12-11T10:00:00.000Z"), updatedAt: new Date("2026-12-11T10:00:00.000Z"),
+        operations: [],
         category: { id: "category-1", code: "CAR", name: "Car", active: true, group: { id: "group-1", code: "LIGHT_VEHICLES", name: "Light vehicles", active: true } },
       }];
     });
@@ -31,7 +33,18 @@ describe("vehicle registry service", () => {
       skip: 10, take: 10,
     }));
     expect(result.items[0]?.createdAt).toBe("2026-12-11T10:00:00.000Z");
+    expect(result.items[0]?.presence.status).toBe("UNKNOWN");
     expect(result.summary).toEqual({ totalVehicles: 1, categoriesInUse: 1, countriesRepresented: 1 });
+  });
+
+  it("uses only the latest confirmed crossing to describe presence", () => {
+    expect(deriveVehiclePresence({ movementDirection: "ENTRY", crossingConfirmedAt: new Date("2026-12-24T10:00:00.000Z"), borderPost: { name: "Rubavu" } })).toEqual({
+      status: "INSIDE", direction: "ENTRY", crossingConfirmedAt: "2026-12-24T10:00:00.000Z", borderPost: "Rubavu",
+    });
+    expect(deriveVehiclePresence({ movementDirection: "EXIT", crossingConfirmedAt: null, borderPost: { name: "Rubavu" } })).toEqual({
+      status: "UNCONFIRMED", direction: "EXIT", crossingConfirmedAt: null, borderPost: "Rubavu",
+    });
+    expect(deriveVehiclePresence(null).status).toBe("UNKNOWN");
   });
 
   it("rejects invalid country codes and page numbers", async () => {

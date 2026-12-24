@@ -3,6 +3,7 @@ import "server-only";
 import { Prisma } from "@/generated/postgresql/client";
 import { prisma } from "@/lib/prisma";
 import { updateVehicleClassificationSchema, vehicleRegistrySearchSchema, type UpdateVehicleClassificationInput, type VehicleRegistrySearch } from "@/modules/vehicles/schema";
+import { deriveVehiclePresence } from "@/modules/vehicles/presence";
 
 const PAGE_SIZE = 10;
 
@@ -89,6 +90,16 @@ export async function listVehicles(input: VehicleRegistrySearch) {
         categoryId: true,
         createdAt: true,
         updatedAt: true,
+        operations: {
+          where: { status: { not: "CANCELLED" } },
+          orderBy: { movementSequence: "desc" },
+          take: 1,
+          select: {
+            movementDirection: true,
+            crossingConfirmedAt: true,
+            borderPost: { select: { name: true } },
+          },
+        },
         category: { select: { id: true, code: true, name: true, active: true, group: { select: { id: true, code: true, name: true, active: true } } } },
       },
     }),
@@ -102,7 +113,10 @@ export async function listVehicles(input: VehicleRegistrySearch) {
     prisma.vehicle.findMany({ distinct: ["issuingCountry"], orderBy: { issuingCountry: "asc" }, select: { issuingCountry: true } }),
   ]);
   return {
-    items: items.map((vehicle) => ({ ...vehicle, createdAt: vehicle.createdAt.toISOString(), updatedAt: vehicle.updatedAt.toISOString() })),
+    items: items.map((vehicle) => {
+      const { operations, ...record } = vehicle;
+      return { ...record, createdAt: vehicle.createdAt.toISOString(), updatedAt: vehicle.updatedAt.toISOString(), presence: deriveVehiclePresence(operations[0] ?? null) };
+    }),
     categories,
     countries: countries.map((item) => item.issuingCountry),
     total,

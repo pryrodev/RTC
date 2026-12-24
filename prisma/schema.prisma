@@ -128,6 +128,7 @@ model User {
   approvedTaxExemptions       TaxExemption[]       @relation("TaxExemptionApprover")
   verifiedExemptionReferences TaxExemption[]       @relation("TaxExemptionReferenceVerifier")
   borderOperations            BorderOperation[]    @relation("OperationOperator")
+  crossingConfirmations       BorderOperation[]    @relation("OperationCrossingConfirmer")
   operationEvents             OperationEvent[]     @relation("OperationEventActor")
   vehicleVerifications        VehicleOcrEvidence[] @relation("VehicleOcrVerifier")
 }
@@ -481,6 +482,8 @@ model BorderOperation {
   vehicleId          String
   borderPostId       String
   operatorUserId     String
+  crossingConfirmedAt DateTime?
+  crossingConfirmedByUserId String?
   deviceId           String
   vehicleSnapshot    Json?
   driverRecordEncrypted String?              @db.Text
@@ -497,6 +500,7 @@ model BorderOperation {
   vehicle            Vehicle                 @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
   borderPost         BorderPost              @relation(fields: [borderPostId], references: [id], onDelete: Restrict)
   operator           User                    @relation("OperationOperator", fields: [operatorUserId], references: [id], onDelete: Restrict)
+  crossingConfirmedBy User?                   @relation("OperationCrossingConfirmer", fields: [crossingConfirmedByUserId], references: [id], onDelete: Restrict)
   device             Device                  @relation(fields: [deviceId], references: [id], onDelete: Restrict)
   assessment         TaxAssessment?
   events             OperationEvent[]
@@ -505,6 +509,7 @@ model BorderOperation {
   @@index([borderPostId, createdAt])
   @@index([operatorUserId, createdAt])
   @@index([vehicleId, createdAt])
+  @@index([vehicleId, crossingConfirmedAt])
   @@index([driverDocumentFingerprint, createdAt], map: "bo_driver_fingerprint_created_idx")
   @@index([vehicleId, driverDocumentFingerprint, createdAt], map: "bo_vehicle_driver_fingerprint_created_idx")
   @@unique([vehicleId, movementSequence])

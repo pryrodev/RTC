@@ -26,6 +26,7 @@ export type OperatorOperationTableRow = {
   reference: string;
   movementDirection: string;
   status: string;
+  crossingConfirmedAt?: string | null;
   paymentStatus?: string;
   createdAt: string;
   vehicle: { normalizedPlate: string; issuingCountry: string };
@@ -48,7 +49,7 @@ function getPageItems(pageIndex: number, pageCount: number): PageItem[] {
 }
 
 function operationStatusLabel(status: string) {
-  if (status === "EXIT_RECORDED") return "Exit recorded";
+  if (status === "EXIT_RECORDED") return "Exit movement recorded";
   if (status === "READY_FOR_CLEARANCE") return "Payment complete";
   if (status === "RTC_RELEASED") return "Legacy release record";
   if (status === "CLEARED") return "Cleared";
@@ -137,9 +138,15 @@ export function OperatorOperationsTable({ rows, showPaymentStatus = false, resum
       header: "Action",
       size: 155,
       minSize: 140,
-      cell: ({ row }) => row.original.movementDirection !== "EXIT" && row.original.status !== "CLEARED" && row.original.status !== "RTC_RELEASED" && row.original.status !== "EXIT_RECORDED" && row.original.status !== "CANCELLED"
-        ? <Button className="w-auto" nativeButton={false} render={<Link href={`/operator/operations/${row.original.id}`} />} size="sm" variant="outline">{row.original.status === "READY_FOR_CLEARANCE" ? "View receipt" : resumeLabel}<ArrowRight /></Button>
-        : null,
+      cell: ({ row }) => {
+        const operation = row.original;
+        const crossingCanBeConfirmed = !operation.crossingConfirmedAt
+          && ((operation.movementDirection === "ENTRY" && operation.status === "READY_FOR_CLEARANCE")
+            || (operation.movementDirection === "EXIT" && operation.status === "EXIT_RECORDED"));
+        const canResume = operation.movementDirection !== "EXIT" && operation.status !== "CLEARED" && operation.status !== "RTC_RELEASED" && operation.status !== "EXIT_RECORDED" && operation.status !== "CANCELLED";
+        if (crossingCanBeConfirmed) return <Button className="w-auto" nativeButton={false} render={<Link href={`/operator/operations/${operation.id}`} />} size="sm" variant="outline">Confirm crossing<ArrowRight /></Button>;
+        return canResume ? <Button className="w-auto" nativeButton={false} render={<Link href={`/operator/operations/${operation.id}`} />} size="sm" variant="outline">{operation.status === "READY_FOR_CLEARANCE" ? "View receipt" : resumeLabel}<ArrowRight /></Button> : null;
+      },
       meta: { headerTitle: "Action" },
     },
   ], [resumeLabel, showPaymentStatus]);

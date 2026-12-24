@@ -21,6 +21,7 @@ import { useAdminResourceQuery } from "@/features/admin/shared/hooks/use-admin-r
 type VehicleRecord = {
   id: string; normalizedPlate: string; issuingCountry: string; categoryId: string;
   createdAt: string; updatedAt: string;
+  presence: { status: "INSIDE" | "OUTSIDE" | "UNKNOWN" | "UNCONFIRMED"; direction: "ENTRY" | "EXIT" | null; crossingConfirmedAt: string | null; borderPost: string | null };
   category: { id: string; code: string; name: string; active: boolean; group: { id: string; code: string; name: string; active: boolean } };
 };
 type VehicleRegistryData = {
@@ -34,6 +35,20 @@ type VehicleRegistryData = {
 
 function formatDate(value: string) {
   return new Intl.DateTimeFormat("en", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(value));
+}
+
+function presenceLabel(presence: VehicleRecord["presence"]) {
+  if (presence.status === "INSIDE") return "Inside";
+  if (presence.status === "OUTSIDE") return "Outside";
+  if (presence.status === "UNCONFIRMED") return presence.direction === "ENTRY" ? "Entry unconfirmed" : "Exit unconfirmed";
+  return "Unknown";
+}
+
+function presenceVariant(presence: VehicleRecord["presence"]) {
+  if (presence.status === "INSIDE") return "success-light" as const;
+  if (presence.status === "OUTSIDE") return "info-light" as const;
+  if (presence.status === "UNCONFIRMED") return "warning-light" as const;
+  return "outline" as const;
 }
 
 
@@ -97,7 +112,7 @@ export default function VehicleRegistryManager({ initialData, initialSearch = ""
   }
 
   return <div className="min-w-0 space-y-4">
-    <p className="text-sm text-muted-foreground">Search registered vehicles by plate, issuing country, and classification.</p>
+    <p className="text-sm text-muted-foreground">Search registered vehicles by plate, issuing country, and classification. Presence reflects the latest RTC-confirmed crossing, not live tracking.</p>
 
     <StatCardGroup>
       <StatCard icon={CarFront} label="Matching vehicle records" value={data.summary.totalVehicles.toLocaleString()} detail="Current filters" />
@@ -124,10 +139,10 @@ export default function VehicleRegistryManager({ initialData, initialSearch = ""
       </FrameHeader>
       <FramePanel className="min-w-0 p-0">
         {data.items.length ? (
-          <Table className="min-w-[960px]">
+          <Table className="min-w-[1100px]">
             <TableHeader className="bg-muted/60">
               <TableRow className="border-border/70 hover:bg-transparent">
-                <TableHead className="h-11 px-4">Registration plate</TableHead><TableHead className="h-11 px-4">Issuing country</TableHead><TableHead className="h-11 px-4">Vehicle category</TableHead><TableHead className="h-11 px-4">Vehicle group</TableHead><TableHead className="h-11 px-4">Record created</TableHead><TableHead className="h-11 px-4">Classification</TableHead>
+                <TableHead className="h-11 px-4">Registration plate</TableHead><TableHead className="h-11 px-4">Issuing country</TableHead><TableHead className="h-11 px-4">Vehicle category</TableHead><TableHead className="h-11 px-4">Vehicle group</TableHead><TableHead className="h-11 px-4">Presence</TableHead><TableHead className="h-11 px-4">Record created</TableHead><TableHead className="h-11 px-4">Classification</TableHead>
                 <TableHead className="sticky right-0 z-20 h-11 bg-muted/60 px-4 text-right">Actions</TableHead>
               </TableRow>
             </TableHeader>
@@ -139,6 +154,7 @@ export default function VehicleRegistryManager({ initialData, initialSearch = ""
                   <TableCell className="whitespace-nowrap px-4 py-3 font-mono text-sm text-muted-foreground">{vehicle.issuingCountry}</TableCell>
                   <TableCell className="px-4 py-3"><span className="block font-medium">{vehicle.category.name}</span><span className="mt-0.5 block text-sm text-muted-foreground">{vehicle.category.code}</span></TableCell>
                   <TableCell className="px-4 py-3"><span className="block">{vehicle.category.group.name}</span><span className="mt-0.5 block text-sm text-muted-foreground">{vehicle.category.group.code}</span></TableCell>
+                  <TableCell className="px-4 py-3"><Badge variant={presenceVariant(vehicle.presence)}>{presenceLabel(vehicle.presence)}</Badge><span className="mt-1 block max-w-52 text-xs text-muted-foreground">{vehicle.presence.status === "UNKNOWN" ? "No movement has been confirmed" : vehicle.presence.status === "UNCONFIRMED" ? `${vehicle.presence.borderPost} · crossing not confirmed` : `${vehicle.presence.borderPost} · ${formatDate(vehicle.presence.crossingConfirmedAt!)}`}</span></TableCell>
                   <TableCell className="whitespace-nowrap px-4 py-3 text-sm text-muted-foreground">{formatDate(vehicle.createdAt)}</TableCell>
                   <TableCell className="px-4 py-3"><Badge variant={classificationActive ? "success-light" : "warning-light"}>{classificationActive ? "Active" : "Inactive"}</Badge></TableCell>
                   <TableCell className="sticky right-0 z-10 border-l border-border/70 bg-background px-4 py-3 text-right shadow-[-8px_0_8px_-8px_rgb(15_23_42_/_0.22)]"><Tooltip.Root>
@@ -171,6 +187,8 @@ export default function VehicleRegistryManager({ initialData, initialSearch = ""
               ["Vehicle category", selected.category.name + " (" + selected.category.code + ")"],
               ["Vehicle group", selected.category.group.name + " (" + selected.category.group.code + ")"],
               ["Classification", selected.category.active && selected.category.group.active ? "Active" : "Inactive - retained for history"],
+              ["Recorded presence", presenceLabel(selected.presence)],
+              ["Latest crossing", selected.presence.crossingConfirmedAt ? `${selected.presence.borderPost} · ${formatDate(selected.presence.crossingConfirmedAt)}` : selected.presence.status === "UNCONFIRMED" ? `${selected.presence.borderPost} · waiting for operator confirmation` : "No confirmed crossing recorded"],
               ["Record created", formatDate(selected.createdAt)],
               ["Last updated", formatDate(selected.updatedAt)],
             ].map(([label, value]) => <div className="grid grid-cols-[9rem_minmax(0,1fr)] gap-3 py-3 text-sm" key={label}><dt className="text-muted-foreground">{label}</dt><dd className="break-words font-medium text-foreground">{value}</dd></div>)}
