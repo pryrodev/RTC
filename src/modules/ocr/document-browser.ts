@@ -78,9 +78,7 @@ async function imageCanvas(file: File) {
     throw new Error("Choose a JPG, PNG or WebP image.");
   }
   const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
-  const scale = Math.min(1, 2400 / Math.max(bitmap.width, bitmap.height), Math.sqrt(12_000_000 / (bitmap.width * bitmap.height)));
-  const width = Math.max(1, Math.round(bitmap.width * scale));
-  const height = Math.max(1, Math.round(bitmap.height * scale));
+  const { width, height } = getOcrImageDimensions(bitmap.width, bitmap.height);
   const canvas = document.createElement("canvas");
   canvas.width = width;
   canvas.height = height;
@@ -92,6 +90,21 @@ async function imageCanvas(file: File) {
   context.drawImage(bitmap, 0, 0, width, height);
   bitmap.close();
   return canvas;
+}
+
+export function getOcrImageDimensions(sourceWidth: number, sourceHeight: number) {
+  const longest = Math.max(sourceWidth, sourceHeight);
+  const shortest = Math.min(sourceWidth, sourceHeight);
+  const sourcePixels = sourceWidth * sourceHeight;
+  const scale = Math.min(
+    2400 / longest,
+    Math.sqrt(12_000_000 / sourcePixels),
+    Math.max(1, 1200 / shortest),
+  );
+  return {
+    width: Math.max(1, Math.round(sourceWidth * scale)),
+    height: Math.max(1, Math.round(sourceHeight * scale)),
+  };
 }
 
 function rotatedCanvas(source: HTMLCanvasElement, degrees: number) {

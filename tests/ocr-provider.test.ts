@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mergeDocumentFields } from "@/modules/ocr/document-browser";
+import { getOcrImageDimensions, mergeDocumentFields } from "@/modules/ocr/document-browser";
 import { extractDocumentFields } from "@/modules/ocr/document-parser";
 import { extractPlateCandidates } from "@/modules/ocr/provider";
 
@@ -32,6 +32,11 @@ describe("NVIDIA OCR plate candidate extraction", () => {
 });
 
 describe("PaddleOCR document field extraction", () => {
+  it("upscales a small phone photo while keeping the image within the OCR bounds", () => {
+    expect(getOcrImageDimensions(426, 640)).toEqual({ width: 1200, height: 1803 });
+    expect(getOcrImageDimensions(4000, 3000)).toEqual({ width: 2400, height: 1800 });
+  });
+
   it("extracts the requested fields from bilingual Rwanda national ID labels", () => {
     const result = extractDocumentFields([
       "Amazina / Names",
