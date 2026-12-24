@@ -126,12 +126,12 @@ export default function PaymentLedgerGrid({
     },
     {
       accessorKey: "method",
-      header: ({ column }) => <DataGridColumnHeader title="Method / provider" column={column} />,
+      header: ({ column }) => <DataGridColumnHeader title="Payment route" column={column} />,
       size: 130,
       minSize: 115,
       maxSize: 170,
-      cell: ({ row }) => <div className="flex min-w-0 flex-col gap-0.5"><span className="block max-w-full truncate" title={row.original.method}>{row.original.method}</span><span className="block max-w-full truncate text-xs text-muted-foreground" title={row.original.provider}>{row.original.provider}</span></div>,
-      meta: { headerTitle: "Method / provider", skeleton: <span className="block h-4 w-20" /> },
+      cell: ({ row }) => <div className="flex min-w-0 flex-col gap-0.5"><span className="block max-w-full truncate" title={row.original.method}>{row.original.method}</span><span className="block max-w-full truncate text-xs text-muted-foreground" title={`via ${row.original.provider}`}>via {row.original.provider}</span></div>,
+      meta: { headerTitle: "Payment route", skeleton: <span className="block h-4 w-20" /> },
     },
     {
       accessorKey: "status",

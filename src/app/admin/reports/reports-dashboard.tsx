@@ -196,7 +196,7 @@ export default function ReportsDashboard({ data, role }: { data: ReportData; rol
 
   const overviewMetrics: ReportMetric[] = [
     { label: "Operations", value: data.totals.operations.toLocaleString(), detail: "Recorded in this period", icon: Activity },
-    { label: "Payment verification rate", value: data.totals.paymentCompletionRate.toFixed(1) + "%", detail: `${data.totals.paymentComplete.toLocaleString()} operations`, icon: Banknote },
+    { label: "Paid rate", value: data.totals.paymentCompletionRate.toFixed(1) + "%", detail: `${data.totals.paymentComplete.toLocaleString()} of ${data.totals.operations.toLocaleString()} operations`, icon: Banknote },
     { label: "Outstanding", value: data.totals.outstandingAssessments.toLocaleString(), detail: "Applicable assessments with a balance", icon: ShieldAlert },
     { label: "Review required", value: data.totals.review.toLocaleString(), detail: "Operations under review", icon: ClipboardList },
   ];
