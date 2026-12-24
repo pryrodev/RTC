@@ -38,9 +38,9 @@ function formatDate(value: string) {
 }
 
 function presenceLabel(presence: VehicleRecord["presence"]) {
-  if (presence.status === "INSIDE") return "Inside";
-  if (presence.status === "OUTSIDE") return "Outside";
-  return "Unknown";
+  if (presence.status === "INSIDE") return "In country";
+  if (presence.status === "OUTSIDE") return "Outside country";
+  return "No movement recorded";
 }
 
 function presenceVariant(presence: VehicleRecord["presence"]) {
