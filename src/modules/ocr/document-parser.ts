@@ -109,6 +109,7 @@ export function extractDocumentFields(value: unknown, documentType: OcrDocumentT
   if (documentType === "NATIONAL_ID" && fullName) {
     const [surname, ...givenNames] = fullName.split(",");
     const normalizeNameLetters = (part: string) => part
+      .replace(/^n[o0]\s+c\s+(?=[A-Z]{4,}\b)/u, "")
       .replace(/^\s*[=|:;,.~·-]+\s*/u, "")
       .replace(/^[a-z]\s+(?=[A-ZÀ-Þ])/u, "")
       .replace(/0/g, "O")

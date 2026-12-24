@@ -10,29 +10,10 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { CountrySelect } from "@/components/operator/country-select";
 import { SignaturePad, SignaturePadArea, SignaturePadClear, SignaturePadControls, SignaturePadPlaceholder, SignaturePadUndo, type SignaturePadStroke } from "@/components/reui/signature-pad";
 import { lookupRecordedDriver, type RecordedDriver } from "@/features/operator/drivers/api";
+import type { CreateOperatorOperationInput } from "@/features/operator/operations/types";
 import { prepareDocumentScanner, scanDocumentInBrowser } from "@/modules/ocr/document-browser";
 
-export type DriverMovementRecord = {
-  fullName: string;
-  documentType: "NATIONAL_ID" | "PASSPORT";
-  documentNumber: string;
-  dateOfBirth?: string;
-  placeOfIssue?: string;
-  sex?: "M" | "F" | "X";
-  nationality?: string;
-  issuingState?: string;
-  issuingAuthority?: string;
-  issuingCountry: string;
-  importDescription: string;
-  goodsCategory: string;
-  importQuantity: string;
-  grossWeight: string;
-  countryOfOrigin: string;
-  countryOfDispatch: string;
-  importerName: string;
-  importerTin: string;
-  signatureStrokes: SignaturePadStroke[];
-};
+export type DriverMovementRecord = CreateOperatorOperationInput["driverRecord"];
 
 type Props = {
   open: boolean;
@@ -51,6 +32,7 @@ export function DriverMovementDialog({ open, direction, editing, busy, readOnly,
   const scanController = useRef<AbortController | null>(null);
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [documentType, setDocumentType] = useState<DriverMovementRecord["documentType"]>("NATIONAL_ID");
+  const [exitCarriesGoods, setExitCarriesGoods] = useState<boolean | null>(null);
   const [fullName, setFullName] = useState("");
   const [documentNumber, setDocumentNumber] = useState("");
   const [dateOfBirth, setDateOfBirth] = useState("");
@@ -60,10 +42,10 @@ export function DriverMovementDialog({ open, direction, editing, busy, readOnly,
   const [issuingState, setIssuingState] = useState("");
   const [issuingAuthority, setIssuingAuthority] = useState("");
   const [issuingCountry, setIssuingCountry] = useState("");
-  const [importDescription, setImportDescription] = useState("");
+  const [cargoDescription, setCargoDescription] = useState("");
   const [goodsCategory, setGoodsCategory] = useState("");
-  const [importQuantity, setImportQuantity] = useState("");
-  const [grossWeight, setGrossWeight] = useState("");
+  const [cargoQuantity, setCargoQuantity] = useState("");
+  const [cargoGrossWeight, setCargoGrossWeight] = useState("");
   const [countryOfOrigin, setCountryOfOrigin] = useState("");
   const [countryOfDispatch, setCountryOfDispatch] = useState("");
   const [importerName, setImporterName] = useState("");
@@ -76,6 +58,10 @@ export function DriverMovementDialog({ open, direction, editing, busy, readOnly,
   const [savedDriver, setSavedDriver] = useState<RecordedDriver | null>(null);
   const [savedDriverState, setSavedDriverState] = useState<"idle" | "checking" | "found" | "not-found" | "error">("idle");
   const [needsSavedLookup, setNeedsSavedLookup] = useState(false);
+
+  const cargoMovement = direction === "ENTRY" ? "IMPORT" : exitCarriesGoods === true ? "EXPORT" : "NONE";
+  const totalSteps = direction === "EXIT" && exitCarriesGoods === false ? 2 : 3;
+
   useEffect(() => {
     if (!open || readOnly) return;
     void prepareDocumentScanner().catch(() => undefined);
@@ -117,7 +103,7 @@ export function DriverMovementDialog({ open, direction, editing, busy, readOnly,
   function clearForm() {
     scanController.current?.abort();
     scanController.current = null;
-    setStep(1); setDocumentType("NATIONAL_ID"); setFullName(""); setDocumentNumber(""); setDateOfBirth(""); setPlaceOfIssue(""); setSex(""); setNationality(""); setIssuingState(""); setIssuingAuthority(""); setIssuingCountry(""); setImportDescription(""); setGoodsCategory(""); setImportQuantity(""); setGrossWeight(""); setCountryOfOrigin(""); setCountryOfDispatch(""); setImporterName(""); setImporterTin(""); setSignatureStrokes([]); setScanning(false); setScanStatus(""); setError(""); setScanComplete(false); setSavedDriver(null); setSavedDriverState("idle"); setNeedsSavedLookup(false);
+    setStep(1); setDocumentType("NATIONAL_ID"); setExitCarriesGoods(null); setFullName(""); setDocumentNumber(""); setDateOfBirth(""); setPlaceOfIssue(""); setSex(""); setNationality(""); setIssuingState(""); setIssuingAuthority(""); setIssuingCountry(""); setCargoDescription(""); setGoodsCategory(""); setCargoQuantity(""); setCargoGrossWeight(""); setCountryOfOrigin(""); setCountryOfDispatch(""); setImporterName(""); setImporterTin(""); setSignatureStrokes([]); setScanning(false); setScanStatus(""); setError(""); setScanComplete(false); setSavedDriver(null); setSavedDriverState("idle"); setNeedsSavedLookup(false);
   }
 
   async function scanDocument(file: File) {
@@ -153,27 +139,43 @@ export function DriverMovementDialog({ open, direction, editing, busy, readOnly,
   }
 
   function confirm() {
-    if (!fullName.trim() || !documentNumber.trim() || !issuingCountry || !importDescription.trim() || !goodsCategory.trim() || !importQuantity.trim() || !grossWeight.trim() || !countryOfOrigin || !countryOfDispatch || !importerName.trim() || !importerTin.trim() || signatureStrokes.length === 0) return;
-    onConfirm({ fullName: fullName.trim(), documentType, documentNumber: documentNumber.trim().toUpperCase(), ...(dateOfBirth ? { dateOfBirth } : {}), ...(placeOfIssue.trim() ? { placeOfIssue: placeOfIssue.trim() } : {}), ...(sex ? { sex } : {}), ...(nationality.trim() ? { nationality: nationality.trim().toUpperCase() } : {}), ...(issuingState.trim() ? { issuingState: issuingState.trim().toUpperCase() } : {}), ...(issuingAuthority.trim() ? { issuingAuthority: issuingAuthority.trim() } : {}), issuingCountry, importDescription: importDescription.trim(), goodsCategory: goodsCategory.trim(), importQuantity: importQuantity.trim(), grossWeight: grossWeight.trim(), countryOfOrigin, countryOfDispatch, importerName: importerName.trim(), importerTin: importerTin.trim(), signatureStrokes });
+    if (!fullName.trim() || !documentNumber.trim() || !issuingCountry || signatureStrokes.length === 0) return;
+    if (cargoMovement !== "NONE" && (!cargoDescription.trim() || !goodsCategory.trim() || !cargoQuantity.trim() || !cargoGrossWeight.trim())) return;
+    if (cargoMovement === "IMPORT" && (!countryOfOrigin || !countryOfDispatch || !importerName.trim() || !importerTin.trim())) return;
+    const identity = { fullName: fullName.trim(), documentType, documentNumber: documentNumber.trim().toUpperCase(), ...(dateOfBirth ? { dateOfBirth } : {}), ...(placeOfIssue.trim() ? { placeOfIssue: placeOfIssue.trim() } : {}), ...(sex ? { sex } : {}), ...(nationality.trim() ? { nationality: nationality.trim().toUpperCase() } : {}), ...(issuingState.trim() ? { issuingState: issuingState.trim().toUpperCase() } : {}), ...(issuingAuthority.trim() ? { issuingAuthority: issuingAuthority.trim() } : {}), issuingCountry, signatureStrokes };
+    if (cargoMovement === "NONE") {
+      onConfirm({ ...identity, cargoMovement: "NONE" });
+      return;
+    }
+    const cargo = { cargoDescription: cargoDescription.trim(), goodsCategory: goodsCategory.trim(), cargoQuantity: cargoQuantity.trim(), cargoGrossWeight: cargoGrossWeight.trim() };
+    if (cargoMovement === "EXPORT") {
+      onConfirm({ ...identity, ...cargo, cargoMovement: "EXPORT" });
+      return;
+    }
+    onConfirm({ ...identity, ...cargo, cargoMovement: "IMPORT", countryOfOrigin, countryOfDispatch, importerName: importerName.trim(), importerTin: importerTin.trim() });
   }
 
   const detailsReady = fullName.trim().length >= 2 && documentNumber.trim().length >= 3 && Boolean(issuingCountry)
-    && (documentType !== "NATIONAL_ID" || (Boolean(dateOfBirth) && Boolean(placeOfIssue.trim()) && Boolean(sex)));
+    && (documentType !== "NATIONAL_ID" || (Boolean(dateOfBirth) && Boolean(placeOfIssue.trim()) && Boolean(sex)))
+    && (direction !== "EXIT" || exitCarriesGoods !== null);
+  const cargoReady = cargoMovement === "NONE" || (Boolean(cargoDescription.trim() && goodsCategory.trim() && cargoQuantity.trim() && cargoGrossWeight.trim())
+    && (cargoMovement !== "IMPORT" || (countryOfOrigin && countryOfDispatch && importerName.trim() && importerTin.trim())));
   const signatureReady = signatureStrokes.length > 0;
 
   return (
     <Dialog onOpenChange={(next) => { onOpenChange(next); if (!next) clearForm(); }} open={open}>
       <DialogContent className="max-h-[min(92dvh,48rem)] overflow-y-auto sm:max-w-xl">
         <DialogHeader>
-          <DialogTitle>{readOnly ? "Movement recorded" : editing && step === 1 ? "Update movement details" : step === 1 ? "Driver details" : step === 2 ? "Import details" : "Driver signature"}</DialogTitle>
-          <DialogDescription>{readOnly ? "This movement can’t be changed because the border fee has already been calculated." : editing && step === 1 ? `Step 1 of 3 · Rescan and review the driver's details for this ${direction === "ENTRY" ? "entry" : "exit"}.` : step === 1 ? `Step 1 of 3 · Scan the driver's document, then review the extracted details for this ${direction === "ENTRY" ? "entry" : "exit"}.` : step === 2 ? "Step 2 of 3 · Record the goods being imported. These details do not calculate tax." : "Step 3 of 3 · Ask the driver to sign, then record the movement."}</DialogDescription>
+          <DialogTitle>{readOnly ? "Movement recorded" : editing && step === 1 ? "Update movement details" : step === 1 ? "Driver details" : step === 2 ? direction === "ENTRY" ? "Import details" : "Export details" : "Driver signature"}</DialogTitle>
+          <DialogDescription>{readOnly ? "This movement cannot be changed because the border fee has already been calculated." : editing && step === 1 ? `Step 1 of ${totalSteps} - Review driver details for this ${direction === "ENTRY" ? "entry" : "exit"}.` : step === 1 ? `Step 1 of ${totalSteps} - Scan the driver document and review the details for this ${direction === "ENTRY" ? "entry" : "exit"}.` : step === 2 ? direction === "ENTRY" ? "Step 2 of 3 - Record the goods being imported." : "Step 2 of 3 - Record the goods being carried out of the country." : `Step ${totalSteps} of ${totalSteps} - Ask the driver to sign, then record the movement.`}</DialogDescription>
         </DialogHeader>
 
         {readOnly ? (
           <div className="flex flex-col gap-1.5"><Label htmlFor="operation-movement">Movement</Label><Select disabled={readOnly || busy} items={[{ value: "ENTRY", label: "Entry" }, { value: "EXIT", label: "Exit" }]} onValueChange={(value) => onDirectionChange(value === "EXIT" ? "EXIT" : "ENTRY")} value={direction}><SelectTrigger className="w-full" id="operation-movement"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="ENTRY">Entry</SelectItem><SelectItem value="EXIT">Exit</SelectItem></SelectContent></Select></div>
         ) : step === 1 ? (
           <div className="flex flex-col gap-4">
-            <div className="flex flex-col gap-1.5"><Label htmlFor="operation-movement">Movement</Label><Select disabled={busy || scanning} items={[{ value: "ENTRY", label: "Entry" }, { value: "EXIT", label: "Exit" }]} onValueChange={(value) => onDirectionChange(value === "EXIT" ? "EXIT" : "ENTRY")} value={direction}><SelectTrigger className="w-full" id="operation-movement"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="ENTRY">Entry</SelectItem><SelectItem value="EXIT">Exit</SelectItem></SelectContent></Select></div>
+            <div className="flex flex-col gap-1.5"><Label htmlFor="operation-movement">Movement</Label><Select disabled={busy || scanning} items={[{ value: "ENTRY", label: "Entry" }, { value: "EXIT", label: "Exit" }]} onValueChange={(value) => { onDirectionChange(value === "EXIT" ? "EXIT" : "ENTRY"); setExitCarriesGoods(null); setError(""); }} value={direction}><SelectTrigger className="w-full" id="operation-movement"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="ENTRY">Entry</SelectItem><SelectItem value="EXIT">Exit</SelectItem></SelectContent></Select></div>
+            {direction === "EXIT" ? <div className="flex flex-col gap-1.5"><Label htmlFor="exit-goods">Goods</Label><Select disabled={busy || scanning} onValueChange={(value) => { setExitCarriesGoods(value === "YES"); setError(""); }} value={exitCarriesGoods === null ? "" : exitCarriesGoods ? "YES" : "NO"}><SelectTrigger className="w-full" id="exit-goods"><SelectValue placeholder="Choose whether goods are being carried out" /></SelectTrigger><SelectContent><SelectItem value="NO">No goods</SelectItem><SelectItem value="YES">Carrying goods out of the country</SelectItem></SelectContent></Select></div> : null}
             <div className="flex flex-col gap-1.5"><Label htmlFor="driver-document-type">Driver document</Label><Select disabled={busy || scanning} items={[{ value: "NATIONAL_ID", label: "National ID" }, { value: "PASSPORT", label: "Passport" }]} onValueChange={(value) => { setDocumentType(value === "PASSPORT" ? "PASSPORT" : "NATIONAL_ID"); setFullName(""); setDocumentNumber(""); setDateOfBirth(""); setPlaceOfIssue(""); setSex(""); setNationality(""); setIssuingState(""); setIssuingAuthority(""); setSavedDriver(null); setSavedDriverState("idle"); setScanComplete(false); }} value={documentType}><SelectTrigger className="w-full" id="driver-document-type"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="NATIONAL_ID">National ID</SelectItem><SelectItem value="PASSPORT">Passport</SelectItem></SelectContent></Select></div>
             <div className="flex flex-wrap gap-2">
               <input accept="image/jpeg,image/png,image/webp" capture="environment" className="sr-only" onChange={(event) => { const file = event.currentTarget.files?.[0]; if (file) void scanDocument(file); }} ref={cameraInput} type="file" />
@@ -200,14 +202,16 @@ export function DriverMovementDialog({ open, direction, editing, busy, readOnly,
           </div>
         ) : step === 2 ? (
           <div className="grid gap-3 sm:grid-cols-2">
-            <div className="flex flex-col gap-1.5 sm:col-span-2"><Label htmlFor="import-description">Cargo description</Label><Input autoComplete="off" id="import-description" maxLength={500} onChange={(event) => setImportDescription(event.target.value)} placeholder="What goods are being transported?" value={importDescription} /></div>
+            <div className="flex flex-col gap-1.5 sm:col-span-2"><Label htmlFor="cargo-description">Cargo description</Label><Input autoComplete="off" id="cargo-description" maxLength={500} onChange={(event) => setCargoDescription(event.target.value)} placeholder="What goods are being transported?" value={cargoDescription} /></div>
             <div className="flex flex-col gap-1.5"><Label htmlFor="goods-category">Goods category</Label><Input autoComplete="off" id="goods-category" maxLength={120} onChange={(event) => setGoodsCategory(event.target.value)} placeholder="For example, electronics or food" value={goodsCategory} /></div>
-            <div className="flex flex-col gap-1.5"><Label htmlFor="import-quantity">Quantity</Label><Input autoComplete="off" id="import-quantity" maxLength={80} onChange={(event) => setImportQuantity(event.target.value)} placeholder="Number of packages/items" value={importQuantity} /></div>
-            <div className="flex flex-col gap-1.5"><Label htmlFor="gross-weight">Cargo gross weight</Label><Input autoComplete="off" id="gross-weight" maxLength={40} onChange={(event) => setGrossWeight(event.target.value)} placeholder="Include unit, e.g. 120 kg" value={grossWeight} /></div>
-            <div className="flex flex-col gap-1.5"><Label htmlFor="importer-name">Importer name</Label><Input autoComplete="off" id="importer-name" maxLength={160} onChange={(event) => setImporterName(event.target.value)} value={importerName} /></div>
-            <div className="flex flex-col gap-1.5"><Label htmlFor="importer-tin">Importer TIN</Label><Input autoComplete="off" id="importer-tin" maxLength={64} onChange={(event) => setImporterTin(event.target.value)} value={importerTin} /></div>
-            <CountrySelect id="country-of-origin" label="Country of origin" onValueChange={setCountryOfOrigin} value={countryOfOrigin} />
-            <CountrySelect id="country-of-dispatch" label="Country of dispatch" onValueChange={setCountryOfDispatch} value={countryOfDispatch} />
+            <div className="flex flex-col gap-1.5"><Label htmlFor="cargo-quantity">Quantity</Label><Input autoComplete="off" id="cargo-quantity" maxLength={80} onChange={(event) => setCargoQuantity(event.target.value)} placeholder="Number of packages/items" value={cargoQuantity} /></div>
+            <div className="flex flex-col gap-1.5"><Label htmlFor="cargo-gross-weight">Cargo gross weight</Label><Input autoComplete="off" id="cargo-gross-weight" maxLength={40} onChange={(event) => setCargoGrossWeight(event.target.value)} placeholder="Include unit, e.g. 120 kg" value={cargoGrossWeight} /></div>
+            {direction === "ENTRY" ? <>
+              <div className="flex flex-col gap-1.5"><Label htmlFor="importer-name">Importer name</Label><Input autoComplete="off" id="importer-name" maxLength={160} onChange={(event) => setImporterName(event.target.value)} value={importerName} /></div>
+              <div className="flex flex-col gap-1.5"><Label htmlFor="importer-tin">Importer TIN</Label><Input autoComplete="off" id="importer-tin" maxLength={64} onChange={(event) => setImporterTin(event.target.value)} value={importerTin} /></div>
+              <CountrySelect id="country-of-origin" label="Country of origin" onValueChange={setCountryOfOrigin} value={countryOfOrigin} />
+              <CountrySelect id="country-of-dispatch" label="Country of dispatch" onValueChange={setCountryOfDispatch} value={countryOfDispatch} />
+            </> : null}
           </div>
         ) : (
           <div className="flex flex-col gap-3">
@@ -223,8 +227,8 @@ export function DriverMovementDialog({ open, direction, editing, busy, readOnly,
         )}
 
         <DialogFooter className="flex-col-reverse gap-2 sm:flex-row sm:justify-between">
-          {readOnly ? <Button disabled={busy} onClick={() => onOpenChange(false)} type="button" variant="outline"><ArrowLeft />Back</Button> : step === 1 ? <Button disabled={busy || scanning} onClick={() => onOpenChange(false)} type="button" variant="outline">Cancel</Button> : <Button disabled={busy} onClick={() => setStep(step === 3 ? 2 : 1)} type="button" variant="outline"><ArrowLeft />Back</Button>}
-          {readOnly ? null : step === 1 ? <Button disabled={!detailsReady || busy || scanning} onClick={() => { setError(""); setStep(2); }} type="button">Continue<ArrowRight /></Button> : step === 2 ? <Button disabled={!importDescription.trim() || !goodsCategory.trim() || !importQuantity.trim() || !grossWeight.trim() || !countryOfOrigin || !countryOfDispatch || !importerName.trim() || !importerTin.trim() || busy} onClick={() => setStep(3)} type="button">Continue<ArrowRight /></Button> : <Button disabled={!signatureReady || busy} onClick={confirm} type="button">{busy ? <LoaderCircle className="animate-spin" /> : <ArrowRight />}{busy ? editing ? "Saving movement…" : "Recording movement…" : editing ? "Save movement" : `Record ${direction === "ENTRY" ? "entry" : "exit"}`}</Button>}
+          {readOnly ? <Button disabled={busy} onClick={() => onOpenChange(false)} type="button" variant="outline"><ArrowLeft />Back</Button> : step === 1 ? <Button disabled={busy || scanning} onClick={() => onOpenChange(false)} type="button" variant="outline">Cancel</Button> : <Button disabled={busy} onClick={() => setStep(step === 3 ? direction === "EXIT" && exitCarriesGoods === false ? 1 : 2 : 1)} type="button" variant="outline"><ArrowLeft />Back</Button>}
+          {readOnly ? null : step === 1 ? <Button disabled={!detailsReady || busy || scanning} onClick={() => { setError(""); setStep(direction === "EXIT" && exitCarriesGoods === false ? 3 : 2); }} type="button">Continue<ArrowRight /></Button> : step === 2 ? <Button disabled={!Boolean(cargoReady) || busy} onClick={() => setStep(3)} type="button">Continue<ArrowRight /></Button> : <Button disabled={!signatureReady || busy} onClick={confirm} type="button">{busy ? <LoaderCircle className="animate-spin" /> : <ArrowRight />}{busy ? editing ? "Saving movement…" : "Recording movement…" : editing ? "Save movement" : `Record ${direction === "ENTRY" ? "entry" : "exit"}`}</Button>}
         </DialogFooter>
       </DialogContent>
     </Dialog>

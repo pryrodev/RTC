@@ -35,7 +35,18 @@ export function decryptDriverRecord(value: string | null, operationId: string): 
   const decipher = createDecipheriv("aes-256-gcm", deriveDriverKey("rtc:operation-driver-record:v1"), Buffer.from(encodedIv, "base64url"));
   decipher.setAAD(Buffer.from(operationId, "utf8"));
   decipher.setAuthTag(Buffer.from(encodedTag, "base64url"));
-  return JSON.parse(Buffer.concat([decipher.update(Buffer.from(encodedCiphertext, "base64url")), decipher.final()]).toString("utf8")) as DriverRecordInput;
+  const record = JSON.parse(Buffer.concat([decipher.update(Buffer.from(encodedCiphertext, "base64url")), decipher.final()]).toString("utf8")) as Record<string, unknown>;
+  if (record.cargoMovement === "NONE" || record.cargoMovement === "IMPORT" || record.cargoMovement === "EXPORT") {
+    return record as DriverRecordInput;
+  }
+  // Keep encrypted records created before cargo movement became explicit readable.
+  return {
+    ...record,
+    cargoMovement: "IMPORT",
+    cargoDescription: record.importDescription,
+    cargoQuantity: record.importQuantity,
+    cargoGrossWeight: record.grossWeight,
+  } as DriverRecordInput;
 }
 
 export function driverIdentityFromRecord(record: DriverRecordInput): DriverIdentityInput {

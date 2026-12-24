@@ -21,10 +21,42 @@ describe("border operation validation", () => {
         placeOfIssue: "Kigali",
         sex: "F",
         issuingCountry: "RW",
+        cargoMovement: "IMPORT",
+        cargoDescription: "Machinery parts",
+        goodsCategory: "Machinery",
+        cargoQuantity: "4 packages",
+        cargoGrossWeight: "120 kg",
+        countryOfOrigin: "KE",
+        countryOfDispatch: "KE",
+        importerName: "Alice Example",
+        importerTin: "TIN-123",
         signatureStrokes: [{ points: [[10, 10, 0.5]] }],
       },
     }).success).toBe(true);
     expect(verifyVehicleSchema.safeParse({ confirmed: true, observedPlate: "RA123", observedCountry: "RWA" }).success).toBe(false);
+  });
+
+  it("allows an exit without cargo and rejects an entry without import details", () => {
+    const driverRecord = {
+      fullName: "Alice Example",
+      documentType: "NATIONAL_ID" as const,
+      documentNumber: "1234567890123456",
+      dateOfBirth: "1985-04-03",
+      placeOfIssue: "Kigali",
+      sex: "F" as const,
+      issuingCountry: "RW",
+      cargoMovement: "NONE" as const,
+      signatureStrokes: [{ points: [[10, 10, 0.5] as [number, number, number]] }],
+    };
+    const base = { vehicleId: "92500b3e-489a-4d37-b658-d377641286aa", idempotencyKey: "start:operation:02", driverRecord };
+
+    expect(createOperationSchema.safeParse({ ...base, movementDirection: "EXIT" }).success).toBe(true);
+    expect(createOperationSchema.safeParse({ ...base, movementDirection: "ENTRY" }).success).toBe(false);
+    expect(createOperationSchema.safeParse({
+      ...base,
+      movementDirection: "EXIT",
+      driverRecord: { ...driverRecord, cargoMovement: "EXPORT", cargoDescription: "Furniture", goodsCategory: "Household goods", cargoQuantity: "12 cartons", cargoGrossWeight: "240 kg" },
+    }).success).toBe(true);
   });
 
   it("validates filtered pagination and date ordering", () => {

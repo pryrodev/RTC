@@ -53,6 +53,13 @@ describe("PaddleOCR document field extraction", () => {
     });
   });
 
+  it("drops a stray OCR fragment before an uppercase national ID surname", () => {
+    expect(extractDocumentFields([
+      "Amazina / Names",
+      "no c NDAGIJIMANA Aimé Patrick",
+    ], "NATIONAL_ID").fullName).toBe("NDAGIJIMANA Aimé Patrick");
+  });
+
   it("extracts passport data from the MRZ and the printed authority field", () => {
     const result = extractDocumentFields([
       "P<UTOERIKSSON<<ANNA<MARIA<<<<<<<<<<<<<<<<<<<<",

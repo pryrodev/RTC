@@ -19,14 +19,15 @@ export const driverIdentitySchema = z.object({
 });
 
 const driverRecordSchema = driverIdentitySchema.extend({
-  importDescription: z.string().trim().min(1).max(500),
-  goodsCategory: z.string().trim().min(1).max(120),
-  importQuantity: z.string().trim().min(1).max(80),
-  grossWeight: z.string().trim().min(1).max(40),
-  countryOfOrigin: country,
-  countryOfDispatch: country,
-  importerName: z.string().trim().min(1).max(160),
-  importerTin: z.string().trim().min(1).max(64),
+  cargoMovement: z.enum(["NONE", "IMPORT", "EXPORT"]),
+  cargoDescription: z.string().trim().min(1).max(500).optional(),
+  goodsCategory: z.string().trim().min(1).max(120).optional(),
+  cargoQuantity: z.string().trim().min(1).max(80).optional(),
+  cargoGrossWeight: z.string().trim().min(1).max(40).optional(),
+  countryOfOrigin: country.optional(),
+  countryOfDispatch: country.optional(),
+  importerName: z.string().trim().min(1).max(160).optional(),
+  importerTin: z.string().trim().min(1).max(64).optional(),
   signatureStrokes: z.array(signatureStrokeSchema).min(1).max(100),
 }).superRefine((value, context) => {
   if (value.documentType === "NATIONAL_ID") {
@@ -38,6 +39,38 @@ const driverRecordSchema = driverIdentitySchema.extend({
     context.addIssue({ code: "custom", path: ["signatureStrokes"], message: "The signature is too large. Please sign again." });
   }
 });
+
+function validateCargoForMovement(
+  movementDirection: "ENTRY" | "EXIT",
+  driverRecord: DriverRecordInput,
+  context: z.RefinementCtx,
+) {
+  const addIssue = (path: string, message: string) => context.addIssue({ code: "custom", path: ["driverRecord", path], message });
+  if (movementDirection === "ENTRY" && driverRecord.cargoMovement !== "IMPORT") {
+    addIssue("cargoMovement", "Entry movements must record import details.");
+  }
+  if (movementDirection === "EXIT" && driverRecord.cargoMovement === "IMPORT") {
+    addIssue("cargoMovement", "Exit movements cannot use import details.");
+  }
+  if (driverRecord.cargoMovement === "NONE") {
+    if (driverRecord.cargoDescription || driverRecord.goodsCategory || driverRecord.cargoQuantity || driverRecord.cargoGrossWeight || driverRecord.countryOfOrigin || driverRecord.countryOfDispatch || driverRecord.importerName || driverRecord.importerTin) {
+      addIssue("cargoMovement", "Choose a cargo movement that matches the cargo details.");
+    }
+    return;
+  }
+  if (!driverRecord.cargoDescription) addIssue("cargoDescription", "Enter a cargo description.");
+  if (!driverRecord.goodsCategory) addIssue("goodsCategory", "Enter a goods category.");
+  if (!driverRecord.cargoQuantity) addIssue("cargoQuantity", "Enter a cargo quantity.");
+  if (!driverRecord.cargoGrossWeight) addIssue("cargoGrossWeight", "Enter the cargo gross weight.");
+  if (driverRecord.cargoMovement === "IMPORT") {
+    if (!driverRecord.countryOfOrigin) addIssue("countryOfOrigin", "Choose the country of origin.");
+    if (!driverRecord.countryOfDispatch) addIssue("countryOfDispatch", "Choose the country of dispatch.");
+    if (!driverRecord.importerName) addIssue("importerName", "Enter the importer name.");
+    if (!driverRecord.importerTin) addIssue("importerTin", "Enter the importer TIN.");
+  } else if (driverRecord.countryOfOrigin || driverRecord.countryOfDispatch || driverRecord.importerName || driverRecord.importerTin) {
+    addIssue("cargoMovement", "Export cargo cannot include import-only details.");
+  }
+}
 
 export const operationStatusSchema = z.enum([
   "INITIATED", "VEHICLE_VERIFIED", "EXIT_RECORDED", "ASSESSED", "AWAITING_PAYMENT", "UNDER_REVIEW", "READY_FOR_CLEARANCE", "RTC_RELEASED", "CLEARED", "CANCELLED",
@@ -60,6 +93,7 @@ export const createOperationSchema = z.object({
   driverRecord: driverRecordSchema,
   identification: z.object({ method: z.enum(["OCR", "MANUAL"]), ocrReceipt: z.string().max(2000).optional(), confirmedPlate: plate.optional() }).optional(),
 }).superRefine((data, context) => {
+  validateCargoForMovement(data.movementDirection, data.driverRecord, context);
   if (data.identification?.method === "OCR" && !data.identification.ocrReceipt) context.addIssue({ code: "custom", path: ["identification", "ocrReceipt"], message: "Rescan the plate or use manual identification." });
   if (data.identification?.method === "MANUAL" && data.identification.ocrReceipt) context.addIssue({ code: "custom", path: ["identification", "ocrReceipt"], message: "OCR evidence does not match the selected identification method." });
 });
@@ -68,7 +102,9 @@ export const assessOperationSchema = z.object({
   idempotencyKey: safeKey,
   currency: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/).optional(),
 });
-export const updateOperationMovementSchema = z.object({ movementDirection: z.enum(["ENTRY", "EXIT"]), driverRecord: driverRecordSchema });
+export const updateOperationMovementSchema = z.object({ movementDirection: z.enum(["ENTRY", "EXIT"]), driverRecord: driverRecordSchema }).superRefine((data, context) => {
+  validateCargoForMovement(data.movementDirection, data.driverRecord, context);
+});
 export const updateOperationCategorySchema = z.object({ categoryId: z.uuid() });
 export const operationReasonSchema = z.object({ reason: z.string().trim().min(5).max(2000) });
 export const operatorVehicleSearchSchema = z.object({ search: z.string().trim().max(100).default(""), issuingCountry: country.optional(), exact: z.enum(["true"]).optional(), page: z.coerce.number().int().min(1).default(1) }).refine((value) => value.exact !== "true" || value.search.length > 0, { message: "Enter a plate for an exact vehicle lookup.", path: ["search"] });

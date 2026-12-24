@@ -109,16 +109,18 @@ export function OperationDetailSheet({ selected, onOpenChange }: {
           {detailQuery.data.driverRecord.signatureStrokes.length ? <div className="mt-4 rounded-md border border-border bg-muted/30 p-3"><SignaturePadPreview className="max-h-24 text-foreground" strokes={detailQuery.data.driverRecord.signatureStrokes} /></div> : null}
         </Section> : null}
 
-        {detailQuery.data?.driverRecord ? <Section title="Cargo and importer">
+        {detailQuery.data?.driverRecord && detailQuery.data.driverRecord.cargoMovement !== "NONE" ? <Section title={detailQuery.data.driverRecord.cargoMovement === "EXPORT" ? "Export cargo" : operation.movementDirection === "EXIT" ? "Exit cargo details" : "Imported cargo"}>
           <div className="grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-3">
-            <Fact label="Cargo description" value={detailQuery.data.driverRecord.importDescription} />
-            <Fact label="Goods category" value={detailQuery.data.driverRecord.goodsCategory} />
-            <Fact label="Quantity" value={detailQuery.data.driverRecord.importQuantity} />
-            <Fact label="Cargo gross weight" value={detailQuery.data.driverRecord.grossWeight} />
-            <Fact label="Country of origin" value={detailQuery.data.driverRecord.countryOfOrigin} />
-            <Fact label="Country of dispatch" value={detailQuery.data.driverRecord.countryOfDispatch} />
-            <Fact label="Importer name" value={detailQuery.data.driverRecord.importerName} />
-            <Fact label="Importer TIN" value={<span className="font-mono">{detailQuery.data.driverRecord.importerTin}</span>} />
+            {detailQuery.data.driverRecord.cargoDescription ? <Fact label="Cargo description" value={detailQuery.data.driverRecord.cargoDescription} /> : null}
+            {detailQuery.data.driverRecord.goodsCategory ? <Fact label="Goods category" value={detailQuery.data.driverRecord.goodsCategory} /> : null}
+            {detailQuery.data.driverRecord.cargoQuantity ? <Fact label="Quantity" value={detailQuery.data.driverRecord.cargoQuantity} /> : null}
+            {detailQuery.data.driverRecord.cargoGrossWeight ? <Fact label="Cargo gross weight" value={detailQuery.data.driverRecord.cargoGrossWeight} /> : null}
+            {detailQuery.data.driverRecord.cargoMovement === "IMPORT" && operation.movementDirection === "ENTRY" ? <>
+              {detailQuery.data.driverRecord.countryOfOrigin ? <Fact label="Country of origin" value={detailQuery.data.driverRecord.countryOfOrigin} /> : null}
+              {detailQuery.data.driverRecord.countryOfDispatch ? <Fact label="Country of dispatch" value={detailQuery.data.driverRecord.countryOfDispatch} /> : null}
+              {detailQuery.data.driverRecord.importerName ? <Fact label="Importer name" value={detailQuery.data.driverRecord.importerName} /> : null}
+              {detailQuery.data.driverRecord.importerTin ? <Fact label="Importer TIN" value={<span className="font-mono">{detailQuery.data.driverRecord.importerTin}</span>} /> : null}
+            </> : null}
           </div>
         </Section> : null}
 
