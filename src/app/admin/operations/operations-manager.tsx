@@ -15,6 +15,7 @@ import { inputClass, Notice, Pagination, SummaryCard } from "@/app/admin/categor
 import { useAdminResourceQuery } from "@/features/admin/shared/hooks/use-admin-resource-query";
 import { OperationDetailSheet, prefetchOperationDetail } from "./operation-detail-sheet";
 import type { OperationListRow } from "./operation-types";
+import { operationStatusLabel } from "@/lib/operation-status-label";
 
 type OperationData = {
   items: OperationListRow[];
@@ -53,14 +54,6 @@ const initialQuery: Query = {
   search: "", borderPostId: "", operatorUserId: "", groupId: "", categoryId: "", registrationCountry: "",
   movementDirection: "", status: "", paymentStatus: "all", currency: "", fromDate: "", toDate: "", sort: "newest", page: "1",
 };
-
-function operationStatusLabel(status: string) {
-  if (status === "EXIT_RECORDED") return "Exit recorded";
-  if (status === "READY_FOR_CLEARANCE") return "Payment complete";
-  if (status === "RTC_RELEASED") return "Legacy release record";
-  if (status === "CLEARED") return "Cleared";
-  return status.replaceAll("_", " ").toLowerCase().replace(/\b\w/g, (letter) => letter.toUpperCase());
-}
 
 function statusVariant(status: string, kind: "operation" | "payment"): "success-light" | "warning-light" | "destructive-light" | "info-light" | "outline" {
   if (status === "VERIFIED_PAID" || status === "READY_FOR_CLEARANCE" || status === "RTC_RELEASED" || status === "CLEARED" || status === "EXIT_RECORDED") return "success-light";

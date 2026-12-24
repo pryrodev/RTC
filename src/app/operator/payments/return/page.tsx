@@ -30,7 +30,7 @@ export default async function PaymentReturnPage({ searchParams }: { searchParams
     : pending
       ? "RTC has not confirmed this payment yet."
       : "RTC could not confirm this payment. Contact an administrator.";
-  const pageTitle = verified ? "Payment complete" : pending ? "Payment pending" : "Payment needs review";
+  const pageTitle = verified ? "Payment verified" : pending ? "Payment pending" : "Payment needs review";
 
   return <OperatorPageContent className="flex-1 justify-center">
     <OperatorPageHeadingSetter heading={{ title: pageTitle, description }} />

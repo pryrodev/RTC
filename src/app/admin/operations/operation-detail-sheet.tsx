@@ -8,6 +8,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { apiRequest } from "@/lib/api-client";
 import { SignaturePadPreview } from "@/components/reui/signature-pad";
 import type { OperationDetail, OperationListRow } from "./operation-types";
+import { operationStatusLabel } from "@/lib/operation-status-label";
 
 const operationDetailKey = (id: string) => ["admin", "operation-detail", id] as const;
 
@@ -19,10 +20,7 @@ export function prefetchOperationDetail(queryClient: ReturnType<typeof useQueryC
   });
 }
 
-function label(value: string) {
-  if (value === "EXIT_RECORDED") return "Exit recorded";
-  return value.replaceAll("_", " ").toLowerCase().replace(/\b\w/g, (letter) => letter.toUpperCase());
-}
+function label(value: string) { return operationStatusLabel(value); }
 
 function formatDate(value: string | null | undefined) {
   if (!value) return "—";

@@ -25,6 +25,7 @@ import { useOperatorVehicles } from "@/features/operator/vehicles/hooks/use-oper
 import { useRegisterOperatorVehicle } from "@/features/operator/vehicles/hooks/use-register-operator-vehicle";
 import PaymentCheckout from "./payment-checkout";
 import { DriverMovementDialog, type DriverMovementRecord } from "@/components/operator/driver-movement-dialog";
+import { operationStatusLabel } from "@/lib/operation-status-label";
 
 type VehicleForm = { normalizedPlate: string; issuingCountry: string; categoryId: string; grossWeight: string; axleCount: string; seatingCapacity: string; vehicleUsage: string; trailerConfiguration: string };
 const emptyVehicleForm: VehicleForm = { normalizedPlate: "", issuingCountry: "", categoryId: "", grossWeight: "", axleCount: "", seatingCapacity: "", vehicleUsage: "", trailerConfiguration: "" };
@@ -37,28 +38,14 @@ function countryLabel(code: string) {
   return countryOptions.find((country) => country.code === code)?.label ?? code;
 }
 
-function operationStatusLabel(status: string) {
-  const labels: Record<string, string> = {
-    INITIATED: "Awaiting vehicle check",
-    VEHICLE_VERIFIED: "Vehicle matched",
-    EXIT_RECORDED: "Exit recorded",
-    AWAITING_PAYMENT: "Awaiting payment",
-    READY_FOR_CLEARANCE: "Payment complete",
-    UNDER_REVIEW: "Fee needs review",
-    CANCELLED: "Cancelled",
-    CLEARED: "Cleared",
-  };
-  return labels[status] ?? status.replaceAll("_", " ");
-}
-
 function operationStageTitle(status: string) {
   if (status === "INITIATED") return "Confirm vehicle";
   if (status === "VEHICLE_VERIFIED") return "Calculate border fee";
   if (status === "EXIT_RECORDED") return "Exit recorded";
   if (status === "AWAITING_PAYMENT") return "Payment";
-  if (status === "READY_FOR_CLEARANCE") return "Payment complete";
-  if (status === "RTC_RELEASED") return "Legacy release record";
-  if (status === "CLEARED") return "Operation cleared";
+  if (status === "READY_FOR_CLEARANCE") return "Payment verified";
+  if (status === "RTC_RELEASED") return "Prior RTC release recorded";
+  if (status === "CLEARED") return "RTC processing complete";
   if (status === "UNDER_REVIEW") return "Fee needs review";
   return "Vehicle operation";
 }
@@ -72,7 +59,7 @@ function reviewMessage(decision?: string | null) {
 }
 
 function assessmentOutcomeLabel(decision: string, operationStatus?: string) {
-  if (decision === "APPLICABLE" && operationStatus === "READY_FOR_CLEARANCE") return "Payment complete";
+  if (decision === "APPLICABLE" && operationStatus === "READY_FOR_CLEARANCE") return "Payment verified";
   const labels: Record<string, string> = {
     APPLICABLE: "Payment required",
     EXEMPT: "Possible fee exemption",
@@ -107,9 +94,9 @@ export default function NewOperationWorkflow({ scope, initialPlate = "", initial
   useOperatorPageHeading(!embedded ? operation?.movementDirection === "EXIT"
     ? { title: "Exit recorded", description: "The vehicle's exit movement is recorded. No RTC fee is due for this exit." }
     : operation?.status === "READY_FOR_CLEARANCE"
-    ? { title: "Payment complete", description: "Payment was verified and the receipt issued. RTC fee collection is complete." }
+    ? { title: "Payment verified", description: "The provider verified payment and RTC issued a receipt. Fee collection is complete." }
     : operation?.status === "RTC_RELEASED"
-      ? { title: "Legacy release record", description: "This operation has a prior RTC release record." }
+      ? { title: "Prior RTC release recorded", description: "This operation has a release record from an earlier RTC workflow." }
       : operation
         ? { title: "Resume operation", description: "Continue this saved operation from its current stage." }
         : { title: "Start a border operation", description: "Identify the vehicle, match its registry record, then record entry or exit." }

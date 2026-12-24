@@ -19,6 +19,7 @@ import { DataGridTable } from "@/components/reui/data-grid/data-grid-table";
 import { Button } from "@/components/ui/button";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { inputClass } from "@/app/admin/categories/catalog-ui";
+import { operationStatusLabel } from "@/lib/operation-status-label";
 
 type ReportData = Awaited<ReturnType<typeof import("@/modules/reports/service").getReports>>;
 type ReportSection = ReportData["filters"]["section"];
@@ -195,7 +196,7 @@ export default function ReportsDashboard({ data, role }: { data: ReportData; rol
 
   const overviewMetrics: ReportMetric[] = [
     { label: "Operations", value: data.totals.operations.toLocaleString(), detail: "Recorded in this period", icon: Activity },
-    { label: "Payment complete", value: data.totals.paymentCompletionRate.toFixed(1) + "%", detail: `${data.totals.paymentComplete.toLocaleString()} operations`, icon: Banknote },
+    { label: "Payment verification rate", value: data.totals.paymentCompletionRate.toFixed(1) + "%", detail: `${data.totals.paymentComplete.toLocaleString()} operations`, icon: Banknote },
     { label: "Outstanding", value: data.totals.outstandingAssessments.toLocaleString(), detail: "Applicable assessments with a balance", icon: ShieldAlert },
     { label: "Review required", value: data.totals.review.toLocaleString(), detail: "Operations under review", icon: ClipboardList },
   ];
@@ -265,7 +266,7 @@ export default function ReportsDashboard({ data, role }: { data: ReportData; rol
               <SelectFilter label="Currency" name="currency" value={data.filters.currency} options={data.options.currencies.map((item) => [item, item])} />
               <SelectFilter label="Payment method" name="paymentMethod" value={data.filters.paymentMethod} options={data.options.methods.map((item) => [item, item])} />
               <SelectFilter label="Payment status" name="paymentStatus" value={data.filters.paymentStatus} options={["CREATED", "PENDING", "PROCESSING", "VERIFIED_PAID", "FAILED", "EXPIRED", "CANCELLED", "REVIEW_REQUIRED", "REVERSED", "REFUNDED", "PARTIALLY_REFUNDED"].map((item) => [item, item.replaceAll("_", " ")])} />
-              <SelectFilter label="Operation status" name="operationStatus" value={data.filters.operationStatus} options={["INITIATED", "VEHICLE_VERIFIED", "EXIT_RECORDED", "ASSESSED", "AWAITING_PAYMENT", "UNDER_REVIEW", "READY_FOR_CLEARANCE", "RTC_RELEASED", "CLEARED", "CANCELLED"].map((item) => [item, item === "EXIT_RECORDED" ? "Exit recorded" : item === "READY_FOR_CLEARANCE" ? "Payment complete" : item === "RTC_RELEASED" ? "Legacy release record" : item === "CLEARED" ? "Cleared" : item.replaceAll("_", " ")])} />
+              <SelectFilter label="Operation status" name="operationStatus" value={data.filters.operationStatus} options={["INITIATED", "VEHICLE_VERIFIED", "EXIT_RECORDED", "ASSESSED", "AWAITING_PAYMENT", "UNDER_REVIEW", "READY_FOR_CLEARANCE", "RTC_RELEASED", "CLEARED", "CANCELLED"].map((item) => [item, operationStatusLabel(item)])} />
               <label className="flex min-w-0 flex-col gap-1.5 text-sm font-medium">Start date<input className={inputClass} name="startDate" onChange={() => setPreset("custom")} type="date" defaultValue={data.filters.startDate ?? ""} /></label>
               <label className="flex min-w-0 flex-col gap-1.5 text-sm font-medium">End date<input className={inputClass} name="endDate" onChange={() => setPreset("custom")} type="date" defaultValue={data.filters.endDate ?? ""} /></label>
             </div>
@@ -277,7 +278,7 @@ export default function ReportsDashboard({ data, role }: { data: ReportData; rol
     {activeSection === "overview" ? <>
       <Metrics items={overviewMetrics} />
       <div className="grid min-w-0 gap-4 xl:grid-cols-2"><MovementTrendChart rows={data.movementTrend} /><RevenueChart rows={data.revenueTrend} /></div>
-      <ReportTable title="Border activity" headers={["Border post", "Operations", "Payment complete", "Under review", "Verified payments", "Average processing"]} rows={data.borderPerformance.map((item) => [item.name, item.operations, item.paymentComplete, item.review, item.verifiedPayments, item.averageMinutes === null ? "Not available" : `${item.averageMinutes.toFixed(1)} min`])} />
+      <ReportTable title="Border activity" headers={["Border post", "Operations", "Payment verified", "Needs review", "Verified payments", "Average processing"]} rows={data.borderPerformance.map((item) => [item.name, item.operations, item.paymentComplete, item.review, item.verifiedPayments, item.averageMinutes === null ? "Not available" : `${item.averageMinutes.toFixed(1)} min`])} />
     </> : null}
 
     {activeSection === "revenue" ? <>
