@@ -296,14 +296,28 @@ export async function scanDocumentInBrowser(file: File, documentType: OcrDocumen
   if (isRequiredFieldMissing(fields, documentType)) {
     throwIfAborted(signal);
     const tesseract = await getTesseract(onProgress);
-    const fallbackCanvases = [base, ...focusedCanvases.slice(0, 3)];
-    const fallbackBlobs = await Promise.all(fallbackCanvases.map((canvas) => canvasBlob(canvas, true, 1.5)));
-    const fallbackText = await Promise.all(fallbackBlobs.map(async (blob) => {
+    // Tesseract is especially useful when the card is sideways or its text is
+    // too small in the full frame. Try a few bounded variants, as Rental does,
+    // then let the field parser compare their results rather than trusting one.
+    const fallbackCanvases = [
+      { canvas: base, enhanced: false, upscale: 1 },
+      { canvas: base, enhanced: true, upscale: 1.25 },
+      ...(base.height > base.width
+        ? [rotatedCanvas(base, 90), rotatedCanvas(base, 270)].map((canvas) => ({ canvas, enhanced: true, upscale: 1 }))
+        : []),
+      ...focusedCanvases.slice(0, 3).map((canvas) => ({ canvas, enhanced: true, upscale: 1.5 })),
+    ];
+    const fallbackText: OcrLine[][] = [];
+    for (const candidate of fallbackCanvases) {
       throwIfAborted(signal);
+      const blob = await canvasBlob(candidate.canvas, candidate.enhanced, candidate.upscale);
       const result = await tesseract.recognize(blob);
-      return result.data.text.split(/\r?\n/).map((text) => text.trim()).filter(Boolean).map((text) => ({ text, confidence: result.data.confidence }));
-    }));
-    fields = mergeDocumentFields([...paddleLines, ...fallbackText], documentType);
+      const lines = result.data.text.split(/\r?\n/).map((text) => text.trim()).filter(Boolean)
+        .map((text) => ({ text, confidence: result.data.confidence }));
+      if (lines.length) fallbackText.push(lines);
+      fields = mergeDocumentFields([...paddleLines, ...fallbackText], documentType);
+      if (!isRequiredFieldMissing(fields, documentType)) break;
+    }
   }
 
   return fields;
