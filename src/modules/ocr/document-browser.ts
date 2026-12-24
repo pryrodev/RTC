@@ -10,9 +10,12 @@ let tesseractPromise: Promise<import("tesseract.js").Worker> | undefined;
 
 async function createPaddle() {
   const { PaddleOCR } = await import("@paddleocr/paddleocr-js");
+  const localModelUrl = (file: string) => new URL(`/ocr-runtime/paddle/${file}`, window.location.origin).href;
   return PaddleOCR.create({
     textDetectionModelName: "PP-OCRv6_tiny_det",
+    textDetectionModelAsset: { url: localModelUrl("PP-OCRv6_tiny_det_onnx_infer.tar") },
     textRecognitionModelName: "PP-OCRv6_tiny_rec",
+    textRecognitionModelAsset: { url: localModelUrl("PP-OCRv6_tiny_rec_onnx_infer.tar") },
     worker: true,
     textDetLimitSideLen: 2400,
     textDetLimitType: "max",
@@ -34,6 +37,10 @@ async function getPaddle(onProgress: ScanProgress) {
     });
   }
   return paddlePromise;
+}
+
+export async function prepareDocumentScanner() {
+  await getPaddle(() => undefined);
 }
 
 async function getTesseract(onProgress: ScanProgress) {
@@ -220,7 +227,7 @@ export async function scanDocumentInBrowser(file: File, documentType: OcrDocumen
 
     if (isRequiredFieldMissing(fields, documentType)) {
       onProgress("focused-crops");
-      const crops = paddleViews.flatMap(({ canvas, lines }) => labelCropCandidates(canvas, lines));
+      const crops = paddleViews.flatMap(({ canvas, lines }) => labelCropCandidates(canvas, lines)).slice(0, 3);
       focusedCanvases.push(...crops);
       const cropBlobs = await Promise.all(crops.map((crop) => canvasBlob(crop, true, 2)));
       if (cropBlobs.length) {
@@ -241,7 +248,7 @@ export async function scanDocumentInBrowser(file: File, documentType: OcrDocumen
       const rotatedLines = rotatedResults.map(linesFromPaddle);
       paddleLines.push(...rotatedLines);
       fields = mergeFields(paddleLines, documentType);
-      const rotationCrops = rotatedViews.flatMap((canvas, index) => labelCropCandidates(canvas, rotatedLines[index]!));
+      const rotationCrops = rotatedViews.flatMap((canvas, index) => labelCropCandidates(canvas, rotatedLines[index]!)).slice(0, 2);
       focusedCanvases.push(...rotationCrops);
       if (isRequiredFieldMissing(fields, documentType) && rotationCrops.length) {
         const rotationCropBlobs = await Promise.all(rotationCrops.map((crop) => canvasBlob(crop, true, 2)));
@@ -258,7 +265,7 @@ export async function scanDocumentInBrowser(file: File, documentType: OcrDocumen
   if (isRequiredFieldMissing(fields, documentType)) {
     throwIfAborted(signal);
     const tesseract = await getTesseract(onProgress);
-    const fallbackCanvases = [base, rotatedCanvas(base, 90), rotatedCanvas(base, 270), ...focusedCanvases.slice(0, 3)];
+    const fallbackCanvases = [base, ...focusedCanvases.slice(0, 2)];
     const fallbackBlobs = await Promise.all(fallbackCanvases.map((canvas) => canvasBlob(canvas, true, 1.5)));
     const fallbackText = await Promise.all(fallbackBlobs.map(async (blob) => {
       throwIfAborted(signal);

@@ -10,7 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { CountrySelect } from "@/components/operator/country-select";
 import { SignaturePad, SignaturePadArea, SignaturePadClear, SignaturePadControls, SignaturePadPlaceholder, SignaturePadUndo, type SignaturePadStroke } from "@/components/reui/signature-pad";
 import { lookupRecordedDriver, type RecordedDriver } from "@/features/operator/drivers/api";
-import { scanDocumentInBrowser } from "@/modules/ocr/document-browser";
+import { prepareDocumentScanner, scanDocumentInBrowser } from "@/modules/ocr/document-browser";
 
 export type DriverMovementRecord = {
   fullName: string;
@@ -76,6 +76,11 @@ export function DriverMovementDialog({ open, direction, editing, busy, readOnly,
   const [savedDriver, setSavedDriver] = useState<RecordedDriver | null>(null);
   const [savedDriverState, setSavedDriverState] = useState<"idle" | "checking" | "found" | "not-found" | "error">("idle");
   const [needsSavedLookup, setNeedsSavedLookup] = useState(false);
+  useEffect(() => {
+    if (!open || readOnly) return;
+    void prepareDocumentScanner().catch(() => undefined);
+  }, [open, readOnly]);
+
   useEffect(() => {
     if (!open || !scanComplete || !needsSavedLookup || documentNumber.trim().length < 3 || !issuingCountry) return;
     const controller = new AbortController();
