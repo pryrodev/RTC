@@ -26,6 +26,7 @@ export type OperatorOperationTableRow = {
   reference: string;
   movementDirection: string;
   status: string;
+  isLatestVehicleMovement?: boolean;
   crossingConfirmedAt?: string | null;
   paymentStatus?: string;
   createdAt: string;
@@ -140,7 +141,8 @@ export function OperatorOperationsTable({ rows, showPaymentStatus = false, resum
       minSize: 140,
       cell: ({ row }) => {
         const operation = row.original;
-        const crossingCanBeConfirmed = !operation.crossingConfirmedAt
+        const crossingCanBeConfirmed = operation.isLatestVehicleMovement === true
+          && !operation.crossingConfirmedAt
           && ((operation.movementDirection === "ENTRY" && operation.status === "READY_FOR_CLEARANCE")
             || (operation.movementDirection === "EXIT" && operation.status === "EXIT_RECORDED"));
         const canResume = operation.movementDirection !== "EXIT" && operation.status !== "CLEARED" && operation.status !== "RTC_RELEASED" && operation.status !== "EXIT_RECORDED" && operation.status !== "CANCELLED";

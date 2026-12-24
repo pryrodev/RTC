@@ -92,7 +92,17 @@ function assertVehicleMovementCanFollow(movementDirection: "ENTRY" | "EXIT", pre
 }
 
 const operationListInclude = {
-  vehicle: { include: { category: { include: { group: true } } } },
+  vehicle: {
+    include: {
+      category: { include: { group: true } },
+      operations: {
+        where: { status: { not: "CANCELLED" } },
+        orderBy: { movementSequence: "desc" as const },
+        take: 1,
+        select: { id: true },
+      },
+    },
+  },
   borderPost: { select: { id: true, code: true, name: true } },
   operator: { select: { id: true, name: true } },
   assessment: { include: { lines: { select: { amount: true, currency: true, taxTypeCode: true } }, paymentAttempts: { orderBy: { createdAt: "desc" as const }, select: { id: true, merchantReference: true, status: true, amount: true, currency: true, verifiedAt: true, createdAt: true } } } },
@@ -774,6 +784,7 @@ function serializeOperationListItem(operation: Prisma.BorderOperationGetPayload<
   const totals = safeJsonRecord(operation.assessment?.currencyTotals ?? null);
   return {
     id: operation.id, reference: operation.reference, movementDirection: operation.movementDirection, identificationMethod: operation.identificationMethod, status: operation.status,
+    isLatestVehicleMovement: operation.vehicle.operations?.[0]?.id === operation.id,
     createdAt: operation.createdAt.toISOString(), updatedAt: operation.updatedAt.toISOString(),
     crossingConfirmedAt: operation.crossingConfirmedAt?.toISOString() ?? null,
     vehicle: { id: operation.vehicle.id, normalizedPlate: operation.vehicle.normalizedPlate, issuingCountry: operation.vehicle.issuingCountry, category: { id: typeof vehicleSnapshot.categoryId === "string" ? vehicleSnapshot.categoryId : category.id, code: typeof vehicleSnapshot.categoryCode === "string" ? vehicleSnapshot.categoryCode : category.code, name: typeof vehicleSnapshot.categoryName === "string" ? vehicleSnapshot.categoryName : category.name, active: category.active, group: { id: category.group.id, code: typeof vehicleSnapshot.groupCode === "string" ? vehicleSnapshot.groupCode : category.group.code, name: typeof vehicleSnapshot.groupName === "string" ? vehicleSnapshot.groupName : category.group.name } } },
