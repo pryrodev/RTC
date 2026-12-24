@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { mergeDocumentFields } from "@/modules/ocr/document-browser";
 import { extractDocumentFields } from "@/modules/ocr/document-parser";
 import { extractPlateCandidates } from "@/modules/ocr/provider";
 
@@ -58,6 +59,15 @@ describe("PaddleOCR document field extraction", () => {
       "Amazina / Names",
       "no c NDAGIJIMANA Aimé Patrick",
     ], "NATIONAL_ID").fullName).toBe("NDAGIJIMANA Aimé Patrick");
+  });
+
+  it("prefers a complete name from a later OCR pass over an incomplete first read", () => {
+    const result = mergeDocumentFields([
+      [{ text: "Amazina / Names", confidence: 0.99 }, { text: "NGOBOKA", confidence: 0.99 }],
+      [{ text: "Amazina / Names", confidence: 0.75 }, { text: "NGOBOKA, Serago", confidence: 0.75 }],
+    ], "NATIONAL_ID");
+
+    expect(result.fullName).toBe("NGOBOKA, Serago");
   });
 
   it("extracts passport data from the MRZ and the printed authority field", () => {

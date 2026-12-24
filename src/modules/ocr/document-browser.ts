@@ -1,6 +1,6 @@
 import { extractDocumentFields, type OcrDocumentFields, type OcrDocumentType } from "@/modules/ocr/document-parser";
 
-type OcrLine = { text: string; box?: [number, number, number, number] };
+export type OcrLine = { text: string; box?: [number, number, number, number]; confidence?: number };
 type ScanStage = "loading-paddle" | "paddle" | "focused-crops" | "tesseract";
 type ScanProgress = (stage: ScanStage) => void;
 type PaddleEngine = Awaited<ReturnType<typeof createPaddle>>;
@@ -138,13 +138,13 @@ function canvasBlob(canvas: HTMLCanvasElement, enhanced = false, upscale = 1) {
   });
 }
 
-function linesFromPaddle(result: { items: Array<{ text: string; poly: Array<[number, number]> }> }): OcrLine[] {
+function linesFromPaddle(result: { items: Array<{ text: string; poly: Array<[number, number]>; score?: number }> }): OcrLine[] {
   return result.items.slice(0, 180).flatMap((item) => {
     const text = item.text.trim().replace(/\s+/g, " ");
     if (!text || item.poly.length === 0) return [];
     const xs = item.poly.map((point) => point[0]);
     const ys = item.poly.map((point) => point[1]);
-    return [{ text, box: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] as [number, number, number, number] }];
+    return [{ text, ...(typeof item.score === "number" ? { confidence: item.score } : {}), box: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] as [number, number, number, number] }];
   });
 }
 
@@ -155,17 +155,42 @@ function isRequiredFieldMissing(fields: OcrDocumentFields, type: OcrDocumentType
   return required.some((key) => !fields[key]);
 }
 
-function mergeFields(lineSets: OcrLine[][], type: OcrDocumentType) {
+export function mergeDocumentFields(lineSets: OcrLine[][], type: OcrDocumentType) {
   const merged: OcrDocumentFields = {};
+  const scores: Partial<Record<keyof OcrDocumentFields, number>> = {};
+  const confidenceFor = (lines: OcrLine[], value: string) => {
+    const normalize = (text: string) => text.normalize("NFKD").replace(/\p{M}/gu, "").replace(/[^a-z0-9]/gi, "").toLowerCase();
+    const target = normalize(value);
+    const matching = lines.filter((line) => {
+      const source = normalize(line.text);
+      return source.length >= 4 && (source.includes(target) || target.includes(source));
+    }).map((line) => line.confidence).filter((score): score is number => score !== undefined && Number.isFinite(score));
+    const available = matching.length ? matching : lines.map((line) => line.confidence).filter((score): score is number => score !== undefined && Number.isFinite(score));
+    if (!available.length) return 0;
+    const average = available.reduce((sum, score) => sum + score, 0) / available.length;
+    return average <= 1 ? average * 100 : average;
+  };
+  const valueQuality = (key: keyof OcrDocumentFields, value: string) => {
+    const words = value.trim().split(/\s+/).filter(Boolean);
+    if (key === "fullName") return words.length >= 2 && words.length <= 6 ? 35 + Math.min(value.length, 36) / 4 : 0;
+    if (key === "documentNumber") return 20 + Math.min(value.replace(/\D/g, "").length, 16);
+    if (key === "dateOfBirth") return /^\d{4}-\d{2}-\d{2}$/.test(value) ? 40 : 0;
+    if (key === "sex") return /^[MFX]$/.test(value) ? 40 : 0;
+    if (key === "placeOfIssue") return value.length >= 3 ? 20 + Math.min(value.length, 30) / 5 : 0;
+    if (key === "nationality" || key === "issuingState") return /^[A-Z]{3}$/.test(value) ? 25 : 0;
+    return value.length >= 3 ? 15 + Math.min(value.length, 30) / 6 : 0;
+  };
   for (const lines of lineSets) {
     const next = extractDocumentFields(lines, type);
     for (const key of ["fullName", "documentNumber", "dateOfBirth", "placeOfIssue", "sex", "nationality", "issuingState", "issuingAuthority", "issuingCountry"] as const) {
       const value = next[key];
       const current = merged[key];
-      const fullerIdNumber = key === "documentNumber" && type === "NATIONAL_ID" && value
-        ? value.replace(/\D/g, "").length > (current ?? "").replace(/\D/g, "").length
-        : false;
-      if (value && (!current || fullerIdNumber)) Object.assign(merged, { [key]: value });
+      if (!value) continue;
+      const score = valueQuality(key, value) + confidenceFor(lines, value) * 0.35;
+      if (!current || score > (scores[key] ?? -1)) {
+        Object.assign(merged, { [key]: value });
+        scores[key] = score;
+      }
     }
   }
   return merged;
@@ -173,9 +198,11 @@ function mergeFields(lineSets: OcrLine[][], type: OcrDocumentType) {
 
 function labelCropCandidates(source: HTMLCanvasElement, lines: OcrLine[]) {
   const labels = [
-    /(?:national\s+id|national\s+identity|indangamuntu|document\s*(?:no|number)|id\s*(?:no|number)|passport)/i,
+    /(?:names?|amazina|full\s+name|given\s+names)/i,
+    /(?:sex|igitsina)/i,
+    /(?:place\s+of\s+issue|issued\s+at|aho\s+yatangiwe)/i,
     /(?:date\s+of\s+birth|birth\s+date|itariki\s+yavutseho)/i,
-    /(?:sex|igitsina|names?|amazina|place\s+of\s+issue|aho\s+yatangiwe)/i,
+    /(?:national\s+id|national\s+identity|indangamuntu|document\s*(?:no|number)|id\s*(?:no|number)|passport)/i,
   ];
   const candidates: Array<{ score: number; box: [number, number, number, number] }> = [];
   for (const line of lines) {
@@ -223,11 +250,15 @@ export async function scanDocumentInBrowser(file: File, documentType: OcrDocumen
       paddleLines.push(lines);
       paddleViews.push({ canvas: base, lines });
     }
-    fields = mergeFields(paddleLines, documentType);
+    fields = mergeDocumentFields(paddleLines, documentType);
 
     if (isRequiredFieldMissing(fields, documentType)) {
       onProgress("focused-crops");
-      const crops = paddleViews.flatMap(({ canvas, lines }) => labelCropCandidates(canvas, lines)).slice(0, 3);
+      const combinedLines = [...new Map(paddleViews.flatMap(({ lines }) => lines).map((line) => [
+        line.box ? `${line.text}:${line.box.join(",")}` : line.text,
+        line,
+      ])).values()];
+      const crops = labelCropCandidates(base, combinedLines).slice(0, 4);
       focusedCanvases.push(...crops);
       const cropBlobs = await Promise.all(crops.map((crop) => canvasBlob(crop, true, 2)));
       if (cropBlobs.length) {
@@ -235,7 +266,7 @@ export async function scanDocumentInBrowser(file: File, documentType: OcrDocumen
         const cropResults = await paddle.predict(cropBlobs);
         const cropLines = cropResults.map(linesFromPaddle);
         paddleLines.push(...cropLines);
-        fields = mergeFields(paddleLines, documentType);
+        fields = mergeDocumentFields(paddleLines, documentType);
       }
     }
 
@@ -247,14 +278,14 @@ export async function scanDocumentInBrowser(file: File, documentType: OcrDocumen
       const rotatedResults = await paddle.predict(rotatedBlobs);
       const rotatedLines = rotatedResults.map(linesFromPaddle);
       paddleLines.push(...rotatedLines);
-      fields = mergeFields(paddleLines, documentType);
+      fields = mergeDocumentFields(paddleLines, documentType);
       const rotationCrops = rotatedViews.flatMap((canvas, index) => labelCropCandidates(canvas, rotatedLines[index]!)).slice(0, 2);
       focusedCanvases.push(...rotationCrops);
       if (isRequiredFieldMissing(fields, documentType) && rotationCrops.length) {
         const rotationCropBlobs = await Promise.all(rotationCrops.map((crop) => canvasBlob(crop, true, 2)));
         const rotationCropResults = await paddle.predict(rotationCropBlobs);
         paddleLines.push(...rotationCropResults.map(linesFromPaddle));
-        fields = mergeFields(paddleLines, documentType);
+        fields = mergeDocumentFields(paddleLines, documentType);
       }
     }
   } catch (error) {
@@ -265,14 +296,14 @@ export async function scanDocumentInBrowser(file: File, documentType: OcrDocumen
   if (isRequiredFieldMissing(fields, documentType)) {
     throwIfAborted(signal);
     const tesseract = await getTesseract(onProgress);
-    const fallbackCanvases = [base, ...focusedCanvases.slice(0, 2)];
+    const fallbackCanvases = [base, ...focusedCanvases.slice(0, 3)];
     const fallbackBlobs = await Promise.all(fallbackCanvases.map((canvas) => canvasBlob(canvas, true, 1.5)));
     const fallbackText = await Promise.all(fallbackBlobs.map(async (blob) => {
       throwIfAborted(signal);
       const result = await tesseract.recognize(blob);
-      return result.data.text.split(/\r?\n/).map((text) => text.trim()).filter(Boolean).map((text) => ({ text }));
+      return result.data.text.split(/\r?\n/).map((text) => text.trim()).filter(Boolean).map((text) => ({ text, confidence: result.data.confidence }));
     }));
-    fields = mergeFields([...paddleLines, ...fallbackText], documentType);
+    fields = mergeDocumentFields([...paddleLines, ...fallbackText], documentType);
   }
 
   return fields;
